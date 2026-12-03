@@ -8,6 +8,7 @@ import {
 } from "@/lib/data-transfer";
 import { trackError, trackExport, trackImport, type ImportFormat } from "@/lib/analytics";
 import { usePlatform } from "@/platform/context";
+import { copySensitiveText } from "@/platform/sensitive-clipboard";
 import type { AccountData, NewAccountInput, VaultGroup } from "@/lib/types";
 import { ImportPreview } from "./ImportPreview";
 import { TransferMenu } from "./TransferMenu";
@@ -67,7 +68,7 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
     setError("");
     try {
       const uris = exportAsUris(accounts);
-      await platform.copyText(uris);
+      await copySensitiveText(platform, uris);
       trackExport("uri");
       flashCopied();
     } catch (err) {

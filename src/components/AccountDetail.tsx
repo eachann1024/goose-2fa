@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Copy, KeyRound, QrCode, Trash2 } from "lucide-react";
 import { useOtpCode } from "@/hooks/useOtpCode";
 import { useOtpLow } from "@/hooks/otp-clock";
 import { OtpCountdown } from "./OtpCountdown";
+import { isShortBase32Secret } from "@/lib/account-validation";
 import { formatCode, generateHOTP, generateTOTP } from "@/lib/otp";
 import { trackCodeCopy } from "@/lib/analytics";
 import type { AccountData, VaultGroup } from "@/lib/types";
@@ -164,7 +165,7 @@ export function AccountDetail({
 
       <div className="flex flex-1 flex-col px-5 pb-6">
       {sharing ? (
-        <AccountShare account={account} open={shareMode} editable={editable} onClose={() => setShareMode(null)} onCopy={onCopy} onUpdateSecret={handleUpdateSecret} />
+        <AccountShare account={account} open={shareMode} editable={editable} onClose={() => setShareMode(null)} onUpdateSecret={handleUpdateSecret} />
       ) : (
       <>
       <div className="mb-5">
@@ -247,6 +248,10 @@ export function AccountDetail({
             #{account.counter}
           </span>
         </div>
+      )}
+
+      {isShortBase32Secret(account.secret) && (
+        <p className="mb-4 text-[12px] text-timer-low">密钥不足 128 位，建议更换更长的密钥。</p>
       )}
 
       <AccountMetadata

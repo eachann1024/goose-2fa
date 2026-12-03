@@ -30,6 +30,10 @@ export function createUToolsAdapter(): PlatformAdapter {
       api.copyText(text);
     },
 
+    clearClipboardTextIfUnchanged(text: string): void {
+      api.clearClipboardTextIfUnchanged?.(text);
+    },
+
     readClipboardText(): string {
       return api.readClipboardText();
     },

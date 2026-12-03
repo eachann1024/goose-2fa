@@ -136,7 +136,15 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
         filters: [{ name: "JSON 文件", extensions: ["json"] }],
       });
       if (!filePath) return false;
-      fs.writeFileSync(filePath, content, "utf-8");
+      const fd = fs.openSync(filePath, fs.constants.O_WRONLY | fs.constants.O_CREAT, 0o600);
+      try {
+        // 覆盖已有文件时，先收紧权限再写入新备份。
+        if (process.platform !== "win32") fs.fchmodSync(fd, 0o600);
+        fs.ftruncateSync(fd, 0);
+        fs.writeFileSync(fd, content, "utf-8");
+      } finally {
+        fs.closeSync(fd);
+      }
       return true;
     } catch (err) {
       console.error("[goose-2fa] save file failed:", err);
@@ -434,6 +442,10 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     saveGroups: writeGroups,
     copyText: (text) => {
       safeCall(utools?.copyText, text);
+    },
+    clearClipboardTextIfUnchanged: (text) => {
+      const { clipboard } = require("electron");
+      if (clipboard?.readText?.() === text) clipboard.clear();
     },
     showNotification: (text) => {
       safeCall(utools?.showNotification, text);

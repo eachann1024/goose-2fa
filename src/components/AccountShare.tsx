@@ -8,6 +8,7 @@ import { decodeQRFromBase64, readQRFromClipboard } from "@/lib/qr-decode";
 import { parseSecretInput, parseSecretReplacement } from "@/lib/secret-input";
 import type { AccountData } from "@/lib/types";
 import { usePlatform } from "@/platform/context";
+import { copySensitiveText } from "@/platform/sensitive-clipboard";
 
 export type ShareMode = "qr" | "secret";
 
@@ -16,12 +17,11 @@ interface AccountShareProps {
   open: ShareMode | null;
   editable?: boolean;
   onClose: () => void;
-  onCopy: (text: string) => boolean | Promise<boolean>;
   onUpdateSecret?: (secretInput: string) => Promise<boolean> | boolean;
 }
 
 /** 二维码 / 密钥面板；入口按钮在详情页顶栏，这里只负责展开后的内容。 */
-export function AccountShare({ account, open, editable = true, onClose, onCopy, onUpdateSecret }: AccountShareProps) {
+export function AccountShare({ account, open, editable = true, onClose, onUpdateSecret }: AccountShareProps) {
   const platform = usePlatform();
   const uri = accountToOtpAuthUri(account);
   const [qrDataUrl, setQrDataUrl] = useState("");
@@ -90,12 +90,12 @@ export function AccountShare({ account, open, editable = true, onClose, onCopy, 
 
   const copyValue = async () => {
     setCopyError(false);
-    const success = await onCopy(copyText);
-    if (!success) {
+    try {
+      await copySensitiveText(platform, copyText);
+      setCopied(true);
+    } catch {
       setCopyError(true);
-      return;
     }
-    setCopied(true);
   };
 
   const resetDraft = () => { setDraft(account.secret); setSourceInput(null); setError(null); setEditing(false); };
@@ -153,6 +153,7 @@ export function AccountShare({ account, open, editable = true, onClose, onCopy, 
             <X size={14} />
           </button>
         </div>
+        <p className="mb-3 text-[12px] text-fg-muted">分享内容包含可生成验证码的密钥。</p>
 
         {open === "qr" ? (
           <div className="mx-auto aspect-square w-[220px] max-w-full overflow-hidden rounded-lg bg-white p-2">

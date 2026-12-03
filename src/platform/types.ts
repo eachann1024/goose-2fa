@@ -40,6 +40,7 @@ export interface PlatformAdapter {
   loadGroups(): VaultGroup[] | Promise<VaultGroup[]>;
   saveGroups(groups: VaultGroup[]): void | Promise<void>;
   copyText(text: string): void | Promise<void>;
+  clearClipboardTextIfUnchanged?(text: string, signal: AbortSignal): void | Promise<void>;
   readClipboardText(): string | Promise<string>;
   readClipboardImage(): ClipboardImageData | null | Promise<ClipboardImageData | null>;
   captureScreen(): Promise<string | null>;

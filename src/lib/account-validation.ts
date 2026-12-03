@@ -12,6 +12,12 @@ export function normalizeBase32Secret(value: unknown): string | null {
   return normalized;
 }
 
+export function isShortBase32Secret(value: string): boolean {
+  const normalized = normalizeBase32Secret(value);
+  // Base32 每个字符表示 5 位，解码只保留完整字节。
+  return normalized !== null && Math.floor(normalized.length * 5 / 8) < 16;
+}
+
 function optionalText(value: unknown, maxLength = 2000): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();

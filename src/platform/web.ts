@@ -38,6 +38,17 @@ export function createWebAdapter(): PlatformAdapter {
       await navigator.clipboard.writeText(text);
     },
 
+    async clearClipboardTextIfUnchanged(text: string, signal: AbortSignal): Promise<void> {
+      // 只在浏览器已有权限时读取，避免定时清理触发权限弹窗。
+      const [read, write] = await Promise.all([
+        navigator.permissions.query({ name: "clipboard-read" as PermissionName }),
+        navigator.permissions.query({ name: "clipboard-write" as PermissionName }),
+      ]);
+      if (signal.aborted || read.state !== "granted" || write.state !== "granted") return;
+      const currentText = await navigator.clipboard.readText();
+      if (!signal.aborted && currentText === text) await navigator.clipboard.writeText("");
+    },
+
     async readClipboardText(): Promise<string> {
       try {
         return await navigator.clipboard.readText();

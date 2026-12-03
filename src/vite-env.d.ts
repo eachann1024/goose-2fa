@@ -13,6 +13,7 @@ interface Goose2FA {
   loadGroups: () => import("./lib/types").VaultGroup[];
   saveGroups: (groups: import("./lib/types").VaultGroup[]) => boolean;
   copyText: (text: string) => void;
+  clearClipboardTextIfUnchanged?: (text: string) => void;
   showNotification: (text: string) => void;
   readClipboardImage: () => ClipboardImageData | null;
   readClipboardText: () => string;
