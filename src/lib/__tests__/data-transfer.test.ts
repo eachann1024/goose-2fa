@@ -49,7 +49,10 @@ describe("数据源快照", () => {
     const preferences = { viewMode: "list" as const, selectedGroup: "work", accentColor: "pine" as const, isDark: true, isThemeLocked: true };
     const raw = JSON.parse(exportAsSyncJson([account], groups, [], preferences));
     raw.preferences.syncPath = "/another-user/Documents/source.json";
-    expect(parseSyncSnapshot(JSON.stringify(raw))?.preferences).toEqual(preferences);
+    const parsed = parseSyncSnapshot(JSON.stringify(raw))?.preferences;
+    expect(parsed).toMatchObject(preferences);
+    expect(parsed?.groupOrder).toEqual([]);
+    expect(parsed).not.toHaveProperty("syncPath");
     raw.preferences.viewMode = "invalid";
     expect(parseSyncSnapshot(JSON.stringify(raw))).toBeNull();
   });

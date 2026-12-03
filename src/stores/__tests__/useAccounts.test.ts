@@ -719,7 +719,7 @@ describe("默认文档 JSON 数据模式", () => {
     adapter.loadAccounts = vi.fn(() => [storedAccount("local")]);
     adapter.loadGroups = vi.fn(() => [{ id: "work", name: "工作", order: 0, createdAt: 1 }]);
     localStorage.setItem("goose-2fa-trash", JSON.stringify([storedAccount("trash", { deletedAt: Date.now() })]));
-    useAccounts.setState(preferences);
+    useAccounts.setState({ ...preferences, groupOrder: [] });
     initPlatform(adapter);
     expect(useAccounts.getState().syncEnabled).toBe(true);
     expect(useAccounts.getState().syncPath).toBe(path);
@@ -728,7 +728,7 @@ describe("默认文档 JSON 数据模式", () => {
     expect(payload.accounts.map((a: AccountData) => a.id)).toEqual(["local"]);
     expect(payload.groups[0].name).toBe("工作");
     expect(payload.trash.map((a: AccountData) => a.id)).toEqual(["trash"]);
-    expect(payload.preferences).toEqual(preferences);
+    expect(payload.preferences).toEqual({ ...preferences, selectedGroup: "__ungrouped__", groupOrder: [] });
     expect(JSON.stringify(payload)).not.toContain(path);
     expect(adapter.saveAccounts).not.toHaveBeenCalled();
   });
