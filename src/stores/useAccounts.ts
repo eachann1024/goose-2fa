@@ -81,7 +81,6 @@ const store: StoreAccess = {
 };
 
 const services: StoreServices = {
-  normalizeGroups: (values) => createStorageInstance.normalizeGroups(values),
   readLegacyLocalGroups: () => createStorageInstance.readLegacyLocalGroups(),
   clearLegacyLocalGroups: () => createStorageInstance.clearLegacyLocalGroups(),
   persistGroups: (groups) => createStorageInstance.persistGroups(groups),

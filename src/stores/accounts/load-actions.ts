@@ -1,6 +1,6 @@
 import { pruneExpiredTrash } from "../../../shared/vault-ops";
 import { normalizeStoredAccounts } from "@/lib/account-validation";
-import { resolveSelectedGroup } from "@/lib/groups";
+import { normalizeGroups, resolveSelectedGroup } from "@/lib/groups";
 import { trackError } from "@/lib/analytics";
 import type { AccountsState, StoreGet, StoreSet, StoreRuntime, StoreServices } from "./store-types";
 import { GROUP_KEY } from "./preferences";
@@ -55,7 +55,7 @@ export function createLoadActions(set: StoreSet, get: StoreGet, runtime: StoreRu
           await runtime.persistQueue;
           if (runtime.accountsPersistFailed || runtime.groupsPersistFailed) throw new Error("本地数据尚未保存成功");
         }
-        const platformGroups = services.normalizeGroups(await Promise.resolve(runtime.platform.loadGroups()));
+        const platformGroups = normalizeGroups(await Promise.resolve(runtime.platform.loadGroups()));
         const legacyGroups = services.readLegacyLocalGroups();
         const groups = platformGroups.length ? platformGroups : legacyGroups;
         if (!fileMode && platformGroups.length === 0 && legacyGroups.length > 0) void services.persistGroups(groups);

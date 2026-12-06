@@ -122,7 +122,6 @@ export interface StoreRuntime {
 }
 
 export interface StoreServices {
-  normalizeGroups(values: unknown): VaultGroup[];
   readLegacyLocalGroups(): VaultGroup[];
   clearLegacyLocalGroups(): void;
   persistGroups(groups: VaultGroup[]): Promise<boolean>;

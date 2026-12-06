@@ -11,6 +11,9 @@ export interface AccountMeta {
   location?: AccountLocation;
 }
 
+export const OTP_ALGORITHMS = ["SHA-1", "SHA-256", "SHA-512"] as const;
+export type OtpAlgorithm = (typeof OTP_ALGORITHMS)[number];
+
 export interface AccountData {
   id: string;
   name: string;
@@ -20,7 +23,7 @@ export interface AccountData {
   digits: number;
   period: number;
   counter: number;
-  algorithm: "SHA-1" | "SHA-256" | "SHA-512";
+  algorithm: OtpAlgorithm;
   createdAt: number;
   meta?: AccountMeta;
   originalName?: string;
@@ -41,7 +44,7 @@ export interface ParsedOtpAuth {
   digits: number;
   period: number;
   counter: number;
-  algorithm: "SHA-1" | "SHA-256" | "SHA-512";
+  algorithm: OtpAlgorithm;
 }
 
 /** 用户一级保险柜/分组 */

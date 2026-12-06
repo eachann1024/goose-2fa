@@ -1,8 +1,6 @@
 import type { NewAccountInput } from "../../types";
-import { normalizeAlgorithm, normalizeType } from "../normalization";
+import { asText, isRecord, normalizeAlgorithm, normalizeType } from "../normalization";
 import { parseAccountArray } from "./generic-accounts";
-
-// ---- Format parsers ----
 
 /** Our own goose-2fa backup */
 export function tryGoose2fa(json: Record<string, unknown>): NewAccountInput[] | null {
@@ -16,20 +14,21 @@ export function tryGoose2fa(json: Record<string, unknown>): NewAccountInput[] | 
 export function try2FAS(json: Record<string, unknown>): NewAccountInput[] | null {
   if (!Array.isArray(json.services)) return null;
   const results: NewAccountInput[] = [];
-  for (const svc of json.services as Record<string, unknown>[]) {
-    const otp = svc.otp as Record<string, unknown> | undefined;
-    const secret = (otp?.secret ?? svc.secret) as string | undefined;
+  for (const svc of json.services) {
+    if (!isRecord(svc)) continue;
+    const otp = isRecord(svc.otp) ? svc.otp : undefined;
+    const secret = asText(otp?.secret ?? svc.secret);
     if (!secret) continue;
 
     results.push({
-      name: ((otp?.account ?? otp?.label ?? svc.name ?? "Unknown") as string),
-      issuer: ((otp?.issuer ?? svc.name ?? "") as string),
-      secret: String(secret).replace(/\s/g, "").toUpperCase(),
-      type: normalizeType((otp?.tokenType ?? otp?.type ?? "TOTP") as string),
-      digits: parseInt(String(otp?.digits ?? 6)) || 6,
-      period: parseInt(String(otp?.period ?? 30)) || 30,
-      counter: parseInt(String(otp?.counter ?? 0)) || 0,
-      algorithm: normalizeAlgorithm((otp?.algorithm ?? "SHA1") as string),
+      name: asText(otp?.account ?? otp?.label ?? svc.name) || "Unknown",
+      issuer: asText(otp?.issuer ?? svc.name),
+      secret: secret.replace(/\s/g, "").toUpperCase(),
+      type: normalizeType(otp?.tokenType ?? otp?.type),
+      digits: parseInt(String(otp?.digits ?? 6), 10) || 6,
+      period: parseInt(String(otp?.period ?? 30), 10) || 30,
+      counter: parseInt(String(otp?.counter ?? 0), 10) || 0,
+      algorithm: normalizeAlgorithm(otp?.algorithm),
     });
   }
   return results.length > 0 ? results : null;
@@ -37,23 +36,24 @@ export function try2FAS(json: Record<string, unknown>): NewAccountInput[] | null
 
 /** Aegis Authenticator backup: { "version": N, "db": { "entries": [...] } } */
 export function tryAegis(json: Record<string, unknown>): NewAccountInput[] | null {
-  const db = json.db as Record<string, unknown> | undefined;
+  const db = isRecord(json.db) ? json.db : undefined;
   if (!db || !Array.isArray(db.entries)) return null;
   const results: NewAccountInput[] = [];
-  for (const entry of db.entries as Record<string, unknown>[]) {
-    const info = entry.info as Record<string, unknown> | undefined;
-    const secret = (info?.secret ?? entry.secret) as string | undefined;
+  for (const entry of db.entries) {
+    if (!isRecord(entry)) continue;
+    const info = isRecord(entry.info) ? entry.info : undefined;
+    const secret = asText(info?.secret ?? entry.secret);
     if (!secret) continue;
 
     results.push({
-      name: (entry.name as string) || "Unknown",
-      issuer: (entry.issuer as string) || "",
-      secret: String(secret).replace(/\s/g, "").toUpperCase(),
-      type: normalizeType((entry.type ?? "totp") as string),
-      digits: parseInt(String(info?.digits ?? 6)) || 6,
-      period: parseInt(String(info?.period ?? 30)) || 30,
-      counter: parseInt(String(info?.counter ?? 0)) || 0,
-      algorithm: normalizeAlgorithm((info?.algo ?? info?.algorithm ?? "SHA1") as string),
+      name: asText(entry.name) || "Unknown",
+      issuer: asText(entry.issuer),
+      secret: secret.replace(/\s/g, "").toUpperCase(),
+      type: normalizeType(entry.type),
+      digits: parseInt(String(info?.digits ?? 6), 10) || 6,
+      period: parseInt(String(info?.period ?? 30), 10) || 30,
+      counter: parseInt(String(info?.counter ?? 0), 10) || 0,
+      algorithm: normalizeAlgorithm(info?.algo ?? info?.algorithm),
     });
   }
   return results.length > 0 ? results : null;

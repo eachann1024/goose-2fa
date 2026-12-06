@@ -16,8 +16,8 @@
  *   field 7 (varint): counter
  */
 
-import type { NewAccountInput } from "./types";
-import { normalizeNewAccountInput } from "./account-validation";
+import type { NewAccountInput, OtpAlgorithm } from "./types";
+import { encodeBase32, normalizeNewAccountInput } from "./account-validation";
 
 // ---- protobuf primitives ----
 
@@ -41,30 +41,6 @@ function safeNumber(value: bigint): number {
   if (!Number.isSafeInteger(number) || number < 0) throw new Error("Unsafe protobuf integer");
   return number;
 }
-
-// ---- base32 encode raw bytes ----
-
-const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-function bytesToBase32(bytes: Uint8Array): string {
-  let result = "";
-  let bits = 0;
-  let value = 0;
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      result += B32[(value >> bits) & 31];
-    }
-  }
-  if (bits > 0) {
-    result += B32[(value << (5 - bits)) & 31];
-  }
-  return result;
-}
-
-// ---- parse one OtpParameters message ----
 
 function parseOtpEntry(buf: Uint8Array): NewAccountInput | null {
   let secret: Uint8Array | null = null;
@@ -111,7 +87,7 @@ function parseOtpEntry(buf: Uint8Array): NewAccountInput | null {
 
   if (!secret || secret.length === 0) return null;
 
-  const algMap: Record<number, "SHA-1" | "SHA-256" | "SHA-512"> = {
+  const algMap: Record<number, OtpAlgorithm> = {
     0: "SHA-1",
     1: "SHA-1",
     2: "SHA-256",
@@ -120,7 +96,6 @@ function parseOtpEntry(buf: Uint8Array): NewAccountInput | null {
   const digitMap: Record<number, number> = { 0: 6, 1: 6, 2: 8 };
   const typeMap: Record<number, "totp" | "hotp"> = { 0: "totp", 1: "hotp", 2: "totp" };
 
-  // Handle label format "Issuer:account" when issuer is empty
   if (!issuer && name.includes(":")) {
     const idx = name.indexOf(":");
     issuer = name.slice(0, idx).trim();
@@ -130,7 +105,7 @@ function parseOtpEntry(buf: Uint8Array): NewAccountInput | null {
   const normalized = normalizeNewAccountInput({
     name: name || issuer || "Unknown",
     issuer,
-    secret: bytesToBase32(secret),
+    secret: encodeBase32(secret),
     type: typeMap[otpType] ?? "invalid",
     digits: digitMap[digits] ?? Number.NaN,
     period: 30,
