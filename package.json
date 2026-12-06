@@ -1,7 +1,7 @@
 {
   "name": "goose-2fa",
   "private": true,
-  "version": "0.1.60",
+  "version": "0.1.61",
   "type": "module",
   "scripts": {
     "dev": "vite --port 6002",
@@ -10,6 +10,7 @@
     "mcp:serve": "bun run src/mcp/server.ts",
     "test": "vitest run",
     "test:bridge": "node --test utools/preload.integration.cjs",
+    "test:notices": "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'",
     "test:watch": "vitest"
   },
   "dependencies": {
