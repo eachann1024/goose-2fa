@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { parseImportBundle } from "../lib/data-transfer";
-import type { NewAccountInput, VaultGroup } from "../lib/types";
+import type { NewAccountInput, OtpAlgorithm, VaultGroup } from "../lib/types";
 
 export interface SafeAccountMetadata {
   name: string;
@@ -8,7 +8,7 @@ export interface SafeAccountMetadata {
   type: "totp" | "hotp";
   digits: number;
   period: number;
-  algorithm: "SHA-1" | "SHA-256" | "SHA-512";
+  algorithm: OtpAlgorithm;
   group: string | null;
   hasNote: boolean;
   hasRemark: boolean;

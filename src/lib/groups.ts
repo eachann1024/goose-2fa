@@ -113,3 +113,24 @@ export function nextGroupOrder(groups: VaultGroup[]): number {
 export function normalizeGroupName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, MAX_GROUP_NAME_LENGTH);
 }
+
+export function normalizeGroups(value: unknown): VaultGroup[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const groups: VaultGroup[] = [];
+  for (const [index, item] of value.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    const name = typeof raw.name === "string" ? normalizeGroupName(raw.name) : "";
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    groups.push({
+      id,
+      name,
+      order: Number.isFinite(raw.order) ? Number(raw.order) : index,
+      createdAt: Number.isFinite(raw.createdAt) ? Number(raw.createdAt) : Date.now() + index,
+    });
+  }
+  return groups;
+}

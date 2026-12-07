@@ -1,7 +1,31 @@
-import type { AccountData, NewAccountInput } from "./types";
+import { OTP_ALGORITHMS, type AccountData, type NewAccountInput, type OtpAlgorithm } from "./types";
 
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const BASE32_RE = /^[A-Z2-7]+$/;
-const ALGORITHMS = new Set<AccountData["algorithm"]>(["SHA-1", "SHA-256", "SHA-512"]);
+const ALGORITHMS = new Set<OtpAlgorithm>(OTP_ALGORITHMS);
+
+export function encodeBase32(bytes: Iterable<number>): string {
+  let result = "";
+  let bits = 0;
+  let value = 0;
+  for (const byte of bytes) {
+    value = (value << 8) | (byte & 0xff);
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      result += BASE32_ALPHABET[(value >> bits) & 31];
+    }
+  }
+  if (bits > 0) result += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return result;
+}
+
+export function normalizeOtpAlgorithm(value: unknown): OtpAlgorithm | null {
+  if (value === undefined || value === null || value === "") return "SHA-1";
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase().replace(/^SHA(?=\d)/, "SHA-");
+  return ALGORITHMS.has(normalized as OtpAlgorithm) ? (normalized as OtpAlgorithm) : null;
+}
 
 export function normalizeBase32Secret(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -46,10 +70,8 @@ export function normalizeNewAccountInput(value: unknown): NewAccountInput | null
     return null;
   }
 
-  const algorithmRaw = typeof raw.algorithm === "string"
-    ? raw.algorithm.toUpperCase().replace(/^SHA(?=\d)/, "SHA-")
-    : "SHA-1";
-  if (!ALGORITHMS.has(algorithmRaw as AccountData["algorithm"])) return null;
+  const algorithm = normalizeOtpAlgorithm(raw.algorithm);
+  if (!algorithm) return null;
 
   const issuer = typeof raw.issuer === "string" ? raw.issuer.trim().slice(0, 200) : "";
   const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
@@ -63,7 +85,7 @@ export function normalizeNewAccountInput(value: unknown): NewAccountInput | null
     digits,
     period,
     counter,
-    algorithm: algorithmRaw as AccountData["algorithm"],
+    algorithm,
     originalName: optionalText(raw.originalName, 500),
     note: optionalText(raw.note, 500),
     remark: optionalText(raw.remark),

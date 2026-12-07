@@ -1,20 +1,20 @@
+import { encodeBase32 } from "../../account-validation";
 import type { NewAccountInput } from "../../types";
-import { normalizeAlgorithm, normalizeType } from "../normalization";
+import { asText, isRecord, normalizeAlgorithm, normalizeType } from "../normalization";
 
 /** andOTP backup: plain JSON array with { secret, issuer, label, type, algorithm, digits, period } */
 export function tryAndOTP(arr: unknown[]): NewAccountInput[] | null {
-  if (arr.length === 0) return null;
-  const first = arr[0] as Record<string, unknown>;
-  // andOTP entries have "secret" and usually "type" fields
-  if (!("secret" in first)) return null;
+  const first = arr.find(isRecord);
+  if (!first || !("secret" in first)) return null;
 
   const results: NewAccountInput[] = [];
-  for (const entry of arr as Record<string, unknown>[]) {
-    const secret = entry.secret as string | undefined;
+  for (const entry of arr) {
+    if (!isRecord(entry)) continue;
+    const secret = asText(entry.secret);
     if (!secret) continue;
 
-    let name = ((entry.label ?? entry.name ?? entry.account ?? "") as string);
-    let issuer = ((entry.issuer ?? entry.issuerExt ?? "") as string);
+    let name = asText(entry.label ?? entry.name ?? entry.account);
+    let issuer = asText(entry.issuer ?? entry.issuerExt);
 
     // andOTP uses "Issuer:Account" format in label
     if (!issuer && name.includes(":")) {
@@ -26,12 +26,12 @@ export function tryAndOTP(arr: unknown[]): NewAccountInput[] | null {
     results.push({
       name: name || issuer || "Unknown",
       issuer,
-      secret: String(secret).replace(/\s/g, "").toUpperCase(),
-      type: normalizeType((entry.type ?? "TOTP") as string),
-      digits: parseInt(String(entry.digits ?? 6)) || 6,
-      period: parseInt(String(entry.period ?? entry.timer ?? 30)) || 30,
-      counter: parseInt(String(entry.counter ?? 0)) || 0,
-      algorithm: normalizeAlgorithm((entry.algorithm ?? entry.algo ?? "SHA1") as string),
+      secret: secret.replace(/\s/g, "").toUpperCase(),
+      type: normalizeType(entry.type),
+      digits: parseInt(String(entry.digits ?? 6), 10) || 6,
+      period: parseInt(String(entry.period ?? entry.timer ?? 30), 10) || 30,
+      counter: parseInt(String(entry.counter ?? 0), 10) || 0,
+      algorithm: normalizeAlgorithm(entry.algorithm ?? entry.algo),
     });
   }
   return results.length > 0 ? results : null;
@@ -39,24 +39,25 @@ export function tryAndOTP(arr: unknown[]): NewAccountInput[] | null {
 
 /** Raivo OTP backup: JSON array with { issuer, account, secret, algorithm, digits, kind, timer, counter } */
 export function tryRaivo(arr: unknown[]): NewAccountInput[] | null {
-  if (arr.length === 0) return null;
-  const first = arr[0] as Record<string, unknown>;
-  if (!("secret" in first) || !("kind" in first || "timer" in first)) return null;
+  const first = arr.find(isRecord);
+  if (!first || !("secret" in first) || !("kind" in first || "timer" in first)) return null;
 
   const results: NewAccountInput[] = [];
-  for (const entry of arr as Record<string, unknown>[]) {
-    const secret = entry.secret as string | undefined;
+  for (const entry of arr) {
+    if (!isRecord(entry)) continue;
+    const secret = asText(entry.secret);
     if (!secret) continue;
 
+    const issuer = asText(entry.issuer);
     results.push({
-      name: ((entry.account ?? entry.name ?? entry.label ?? "") as string) || (entry.issuer as string) || "Unknown",
-      issuer: (entry.issuer as string) || "",
-      secret: String(secret).replace(/\s/g, "").toUpperCase(),
-      type: normalizeType((entry.kind ?? entry.type ?? "TOTP") as string),
-      digits: parseInt(String(entry.digits ?? 6)) || 6,
-      period: parseInt(String(entry.timer ?? entry.period ?? 30)) || 30,
-      counter: parseInt(String(entry.counter ?? 0)) || 0,
-      algorithm: normalizeAlgorithm((entry.algorithm ?? "SHA1") as string),
+      name: asText(entry.account ?? entry.name ?? entry.label) || issuer || "Unknown",
+      issuer,
+      secret: secret.replace(/\s/g, "").toUpperCase(),
+      type: normalizeType(entry.kind ?? entry.type),
+      digits: parseInt(String(entry.digits ?? 6), 10) || 6,
+      period: parseInt(String(entry.timer ?? entry.period ?? 30), 10) || 30,
+      counter: parseInt(String(entry.counter ?? 0), 10) || 0,
+      algorithm: normalizeAlgorithm(entry.algorithm),
     });
   }
   return results.length > 0 ? results : null;
@@ -67,46 +68,30 @@ export function tryRaivo(arr: unknown[]): NewAccountInput[] | null {
  * FreeOTP+ may encode secret as a JSON number array instead of base32 string.
  */
 export function tryFreeOTP(arr: unknown[]): NewAccountInput[] | null {
-  if (arr.length === 0) return null;
-  const first = arr[0] as Record<string, unknown>;
-  if (!("secret" in first) || !("issuerExt" in first || "issuerInt" in first)) return null;
-
-  const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  function numArrayToBase32(nums: number[]): string {
-    let result = "";
-    let bits = 0;
-    let value = 0;
-    for (const byte of nums) {
-      value = (value << 8) | (byte & 0xff);
-      bits += 8;
-      while (bits >= 5) {
-        bits -= 5;
-        result += B32[(value >> bits) & 31];
-      }
-    }
-    if (bits > 0) result += B32[(value << (5 - bits)) & 31];
-    return result;
-  }
+  const first = arr.find(isRecord);
+  if (!first || !("secret" in first) || !("issuerExt" in first || "issuerInt" in first)) return null;
 
   const results: NewAccountInput[] = [];
-  for (const entry of arr as Record<string, unknown>[]) {
+  for (const entry of arr) {
+    if (!isRecord(entry)) continue;
     let secret = "";
-    if (Array.isArray(entry.secret)) {
-      secret = numArrayToBase32(entry.secret as number[]);
+    if (Array.isArray(entry.secret) && entry.secret.every((n): n is number => typeof n === "number" && Number.isFinite(n))) {
+      secret = encodeBase32(entry.secret);
     } else if (typeof entry.secret === "string") {
-      secret = (entry.secret as string).replace(/\s/g, "").toUpperCase();
+      secret = entry.secret.replace(/\s/g, "").toUpperCase();
     }
     if (!secret) continue;
 
+    const issuer = asText(entry.issuerExt ?? entry.issuerInt ?? entry.issuer);
     results.push({
-      name: ((entry.label ?? entry.name ?? "") as string) || ((entry.issuerExt ?? entry.issuerInt ?? "") as string) || "Unknown",
-      issuer: ((entry.issuerExt ?? entry.issuerInt ?? entry.issuer ?? "") as string),
+      name: asText(entry.label ?? entry.name) || issuer || "Unknown",
+      issuer,
       secret,
-      type: normalizeType((entry.type ?? "TOTP") as string),
-      digits: parseInt(String(entry.digits ?? 6)) || 6,
-      period: parseInt(String(entry.period ?? 30)) || 30,
-      counter: parseInt(String(entry.counter ?? 0)) || 0,
-      algorithm: normalizeAlgorithm((entry.algo ?? entry.algorithm ?? "SHA1") as string),
+      type: normalizeType(entry.type),
+      digits: parseInt(String(entry.digits ?? 6), 10) || 6,
+      period: parseInt(String(entry.period ?? 30), 10) || 30,
+      counter: parseInt(String(entry.counter ?? 0), 10) || 0,
+      algorithm: normalizeAlgorithm(entry.algo ?? entry.algorithm),
     });
   }
   return results.length > 0 ? results : null;

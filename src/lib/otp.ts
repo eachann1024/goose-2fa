@@ -139,16 +139,6 @@ export function parseOtpAuthUri(uri: string): ParsedOtpAuth | null {
     if (!name && issuer) name = issuer;
     if (!name) name = "Unknown";
 
-    const algParam = (params.get("algorithm") || "SHA1").toUpperCase();
-    const algorithmMap: Record<string, "SHA-1" | "SHA-256" | "SHA-512"> = {
-      SHA1: "SHA-1",
-      "SHA-1": "SHA-1",
-      SHA256: "SHA-256",
-      "SHA-256": "SHA-256",
-      SHA512: "SHA-512",
-      "SHA-512": "SHA-512",
-    };
-
     const normalized = normalizeNewAccountInput({
       name,
       issuer,
@@ -157,7 +147,7 @@ export function parseOtpAuthUri(uri: string): ParsedOtpAuth | null {
       digits: params.get("digits") ?? 6,
       period: params.get("period") ?? 30,
       counter: params.get("counter") ?? 0,
-      algorithm: algorithmMap[algParam] ?? algParam,
+      algorithm: params.get("algorithm") ?? undefined,
     });
     return normalized as ParsedOtpAuth | null;
   } catch {

@@ -1,25 +1,10 @@
 import { LEGACY_GROUPS_KEY } from "./preferences";
 import type { AccountData, VaultGroup } from "@/lib/types";
 import { normalizeStoredAccounts } from "@/lib/account-validation";
+import { normalizeGroups } from "@/lib/groups";
 import type { StoreRuntime, StoreServices } from "./store-types";
 
 export function createStorage(runtime: StoreRuntime, services: StoreServices) {
-  function normalizeGroups(values: unknown): VaultGroup[] {
-    if (!Array.isArray(values)) return [];
-    return values
-      .filter((g): g is VaultGroup => {
-        if (!g || typeof g !== "object") return false;
-        const group = g as VaultGroup;
-        return typeof group.id === "string" && typeof group.name === "string";
-      })
-      .map((g, i) => ({
-        id: g.id,
-        name: g.name,
-        order: typeof g.order === "number" ? g.order : i,
-        createdAt: typeof g.createdAt === "number" ? g.createdAt : Date.now(),
-      }));
-  }
-
   function readLegacyLocalGroups(): VaultGroup[] {
     try {
       const raw = localStorage.getItem(LEGACY_GROUPS_KEY);
@@ -100,5 +85,5 @@ export function createStorage(runtime: StoreRuntime, services: StoreServices) {
     }
   }
 
-  return { normalizeGroups, readLegacyLocalGroups, clearLegacyLocalGroups, persistGroups, persist, persistTrash, loadFromStorage, loadTrashFromStorage };
+  return { readLegacyLocalGroups, clearLegacyLocalGroups, persistGroups, persist, persistTrash, loadFromStorage, loadTrashFromStorage };
 }
