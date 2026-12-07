@@ -10,6 +10,7 @@
     "mcp:serve": "bun run src/mcp/server.ts",
     "test": "vitest run",
     "test:bridge": "node --test utools/preload.integration.cjs",
+    "test:notices": "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'",
     "test:watch": "vitest"
   },
   "dependencies": {
