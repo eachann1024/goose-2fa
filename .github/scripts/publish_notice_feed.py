@@ -22,8 +22,8 @@ VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
 VERSIONED = re.compile(
     rf'^## (?P<date>\d{{4}}-\d{{2}}-\d{{2}}) \u00b7 v(?P<version>{VERSION})\s*$', re.M)
 DATED = re.compile(r'^## (?P<date>\d{4}-\d{2}-\d{2})(?:\s|$)', re.M)
-HEADING = re.compile(r'^#{1,6}\s+\S', re.M)
-ITEM = re.compile(r'^\s*(?:[-*•]|\d+\.)\s+\S', re.M)
+ATX_HEADING = re.compile(r'^[ ]{0,3}(#{1,6})(?:[ \t]+(.*)|$)')
+ITEM = re.compile(r'^[ \t]*(?:[-*•]|\d+\.)[ \t]+\S')
 HAN = re.compile(r'[\u4e00-\u9fff]')
 
 
@@ -59,8 +59,32 @@ def version_tuple(value):
     return tuple(int(part) for part in value.split('.'))
 
 
+def parse_atx_heading(line):
+    match = ATX_HEADING.match(line)
+    if not match:
+        return None
+    return len(match.group(1)), match.group(2) or ''
+
+
+def line_kind(line):
+    if not line.strip():
+        return 'blank'
+    heading = parse_atx_heading(line)
+    if heading:
+        return f'heading:{heading[0]}'
+    return 'list' if ITEM.match(line) else 'text'
+
+
 def structure(text):
-    return len(HEADING.findall(text)), len(ITEM.findall(text))
+    headings = 0
+    items = 0
+    for line in text.splitlines():
+        kind = line_kind(line)
+        if kind.startswith('heading:'):
+            headings += 1
+        elif kind == 'list':
+            items += 1
+    return headings, items
 
 
 def fallback_version():
@@ -95,18 +119,6 @@ def unwrap(text):
     body = text.replace('\r\n', '\n').replace('\r', '\n')
     fenced = re.fullmatch(r'\s*```(?:markdown|md)?[^\n]*\n(.*)\n```\s*', body, re.S)
     return fenced.group(1) if fenced else body
-
-
-ATX_HEADING = re.compile(r'^[ ]{0,3}(#{1,6})(?:[ \t]|$)')
-
-
-def line_kind(line):
-    if not line.strip():
-        return 'blank'
-    match = ATX_HEADING.match(line)
-    if match:
-        return f'heading:{len(match.group(1))}'
-    return 'list' if ITEM.match(line) else 'text'
 
 
 def ensure_structure(source, translated):
@@ -160,7 +172,8 @@ def section_key(section, index):
     dated = DATED.match(raw_first)
     if dated:
         return f'd:{dated["date"]}'
-    if index == 0 and re.match(r'^[ ]{0,3}#[ \t]+\S', raw_first):
+    heading = parse_atx_heading(raw_first)
+    if index == 0 and heading and heading[0] == 1 and heading[1].strip():
         return 'preamble'
     return ''
 
