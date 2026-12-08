@@ -8,6 +8,8 @@
  *    which sync across devices);
  *  - identity = random 32-hex id created on consent; deleted when the user turns it off,
  *    regenerated on re-enable; never linked to the feedback token or uTools user/nickname;
+ *  - only two events exist: "app.open" (counts active users, no props) and "error"
+ *    (error class name + module token); any other event name is dropped here;
  *  - props are short enum tokens only ([A-Za-z0-9_.:+-], ≤40 chars, no long hex ids);
  *    titles, text, paths, URLs, search words, secrets or names can't pass the filter;
  *  - counts must go through `bucket()`; numbers are allowed only for `*_ms` keys;
@@ -40,6 +42,8 @@ const TOKEN = /^[A-Za-z0-9_.:+-]{1,40}$/
 const LONG_HEX = /[0-9a-f]{16,}/i
 const EVENT = /^[a-z][a-z0-9_.]{1,47}$/
 const PROP_KEY = /^[a-z][a-z0-9_]{0,31}$/
+// Only these events are ever sent; everything else is dropped. Props allowed per event.
+const ALLOWED: Record<string, readonly string[]> = { "app.open": [], error: ["err_type", "err_mod"] }
 const FLUSH_MS = 60_000
 const MAX_QUEUE = 200
 const ERROR_REPEAT = 5
@@ -48,11 +52,12 @@ const ERROR_REPEAT = 5
 export const TELEMETRY_DISCLOSURE = {
   host: "feedback-api.cooool.top",
   endpoint: ENDPOINT,
-  purpose: "了解有多少人在用、哪些功能常用、哪里出错，用来决定先修什么、先做什么",
+  summary: "帮我们统计使用人数和报错，不含任何账号和内容",
+  purpose: "统计有多少人在用、哪里出错，用来优先修复问题",
   fields: [
     "随机匿名编号（同意时在本机生成，关闭即删除，不与账号或昵称关联）",
     "插件版本、uTools 主版本、系统类型与主版本、CPU 架构、界面语言、主题",
-    "功能事件名称（如打开插件、使用某个功能）与粗略数量区间、使用时长区间",
+    "打开了插件（只记一次「打开」，不记你做了什么）",
     "出错时的错误类型和所在模块名（不含错误内容）",
   ],
   never: "不发送任何内容数据：标题、正文、文件路径、网址、搜索词、密钥、账号或昵称都不会上报",
@@ -175,8 +180,10 @@ function envelope() {
 }
 
 export function track(name: string, props?: TelemetryProps) {
-  if (!opts || !enabled() || !EVENT.test(name)) return
-  queue.push({ name, props: cleanProps(props) })
+  if (!opts || !enabled() || !EVENT.test(name) || !Object.prototype.hasOwnProperty.call(ALLOWED, name)) return
+  const keep = ALLOWED[name]
+  const cleaned = cleanProps(props)
+  queue.push({ name, props: Object.fromEntries(Object.entries(cleaned).filter(([k]) => keep.includes(k))) })
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE)
   if (queue.length >= 50) void flush()
   listeners.forEach(fn => fn())
