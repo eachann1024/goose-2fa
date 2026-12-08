@@ -16,7 +16,7 @@ import {
 } from "./telemetry";
 import type { ViewMode } from "@/stores/accounts/store-types";
 
-export const PRIVACY_POLICY_URL = "https://cooool.top/privacy/goose-2fa";
+export const PRIVACY_POLICY_URL = "https://goose.cooool.top/privacy/";
 
 export type TelemetryModule =
   | "main"
