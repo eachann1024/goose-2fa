@@ -15,7 +15,7 @@ import { Toast } from "@/components/Toast";
 import { DetailLayer } from "@/components/DetailLayer";
 import type { AccountData } from "@/lib/types";
 import { migrateLegacyFeedbackToken } from "@/lib/feedback";
-import { needsTelemetryConsent, resolveTelemetryModule, setTelemetryModule, trackAccountCount } from "@/lib/analytics";
+import { needsTelemetryConsent, resolveTelemetryModule, setTelemetryModule } from "@/lib/analytics";
 import { useHostTheme, usePluginSession } from "@/lib/use-host-session";
 import { listFaceClass, type ViewState } from "@/lib/view-transition";
 
@@ -55,7 +55,6 @@ export default function App() {
   const [quickQuery, setQuickQuery] = useState("");
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const focusReturnRef = useRef<HTMLElement | null>(null);
-  const initialCountTrackedRef = useRef(false);
 
   // 与 index.css 景深淡入的时长 + 延迟对齐
   const transitionDelay = (phase: "open" | "close") =>
@@ -65,13 +64,6 @@ export default function App() {
     load();
     document.documentElement.classList.toggle("dark", useAccounts.getState().isDark);
   }, [load]);
-
-  useEffect(() => {
-    if (loadStatus === "ready" && !initialCountTrackedRef.current) {
-      initialCountTrackedRef.current = true;
-      trackAccountCount(accounts.length);
-    }
-  }, [loadStatus, accounts.length]);
 
   useEffect(() => {
     setTelemetryModule(resolveTelemetryModule({

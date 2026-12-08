@@ -5,7 +5,6 @@ import { useOtpLow } from "@/hooks/otp-clock";
 import { OtpCountdown } from "./OtpCountdown";
 import { isShortBase32Secret } from "@/lib/account-validation";
 import { formatCode, generateHOTP, generateTOTP } from "@/lib/otp";
-import { trackCodeCopy } from "@/lib/analytics";
 import type { AccountData, VaultGroup } from "@/lib/types";
 import { EditableText } from "@/components/ui/editable-text";
 import { AccountMetadata } from "@/components/AccountMetadata";
@@ -74,7 +73,6 @@ export function AccountDetail({
       setCopyError(true);
       return;
     }
-    trackCodeCopy();
     setCopied(true);
     clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => setCopied(false), 1200);

@@ -61,7 +61,7 @@ export function PrivacyDialog({ onClose }: { onClose: () => void }) {
                 发送匿名使用统计
               </label>
               <p className="mt-0.5 text-[11.5px] leading-snug text-fg-muted">
-                只统计使用人数和报错类型，不含账号、密钥或验证码
+                {TELEMETRY_DISCLOSURE.summary}
               </p>
             </div>
             <Switch.Root

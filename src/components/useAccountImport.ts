@@ -3,7 +3,7 @@ import { parseOtpAuthUri } from "@/lib/otp";
 import { parseSecretInput } from "@/lib/secret-input";
 import { parseGoogleAuthMigrationPayload } from "@/lib/google-auth-migration";
 import { readQRFromClipboard, decodeQRFromBase64 } from "@/lib/qr-decode";
-import { trackAccountAdd, trackError } from "@/lib/analytics";
+import { trackError } from "@/lib/analytics";
 import { usePlatform } from "@/platform/context";
 import type { NewAccountInput } from "@/lib/types";
 
@@ -31,14 +31,13 @@ export function useAccountImport({ onAdd, onBatchAdd, onSecretInput, initialActi
 
   /** Try to parse any decoded content (text or QR result) into accounts. */
   const processDecodedContent = useCallback(
-    (content: string, source: "scan" | "clipboard"): boolean => {
+    (content: string): boolean => {
       const trimmed = content.trim();
 
       // 1. otpauth:// single URI
       if (trimmed.startsWith("otpauth://")) {
         const parsed = parseOtpAuthUri(trimmed);
         if (parsed) {
-          trackAccountAdd(source === "scan" ? "scan" : "uri");
           onAdd({ ...parsed });
           return true;
         }
@@ -55,7 +54,6 @@ export function useAccountImport({ onAdd, onBatchAdd, onSecretInput, initialActi
         }
         const entries = migration?.accounts;
         if (entries && entries.length > 0) {
-          trackAccountAdd(source === "scan" ? "scan" : "import");
           if (entries.length === 1) {
             onAdd(entries[0]!);
           } else if (onBatchAdd) {
@@ -95,14 +93,14 @@ export function useAccountImport({ onAdd, onBatchAdd, onSecretInput, initialActi
       // Try text content first
       if (clipText) {
         if (isStale()) return;
-        if (processDecodedContent(clipText, "clipboard")) return;
+        if (processDecodedContent(clipText)) return;
       }
 
       // Try QR code image from clipboard
       const qrResult = await readQRFromClipboard(platform);
       if (isStale()) return;
       if (qrResult) {
-        if (processDecodedContent(qrResult, "scan")) return;
+        if (processDecodedContent(qrResult)) return;
         setImportError("二维码内容不是有效的 OTP 数据");
         return;
       }
@@ -131,7 +129,7 @@ export function useAccountImport({ onAdd, onBatchAdd, onSecretInput, initialActi
         const qrResult = await decodeQRFromBase64(base64);
         if (isStale()) return;
         if (qrResult) {
-          if (!processDecodedContent(qrResult, "scan")) {
+          if (!processDecodedContent(qrResult)) {
             setImportError("截图中的二维码不是有效的 OTP 数据");
           }
         } else {

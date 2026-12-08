@@ -1,12 +1,11 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
-  detectImportFormat,
   exportAsJson,
   exportAsUris,
   parseImportBundle,
   deduplicateImports,
 } from "@/lib/data-transfer";
-import { trackError, trackExport, trackImport, type ImportFormat } from "@/lib/analytics";
+import { trackError } from "@/lib/analytics";
 import { usePlatform } from "@/platform/context";
 import { copySensitiveText } from "@/platform/sensitive-clipboard";
 import type { AccountData, NewAccountInput, VaultGroup } from "@/lib/types";
@@ -22,7 +21,7 @@ interface DataTransferProps {
 
 type ViewStep =
   | { kind: "menu" }
-  | { kind: "preview"; fresh: NewAccountInput[]; groups: VaultGroup[]; dupes: number; format: ImportFormat };
+  | { kind: "preview"; fresh: NewAccountInput[]; groups: VaultGroup[]; dupes: number };
 
 export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTransferProps) {
   const platform = usePlatform();
@@ -55,7 +54,6 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
         `goose-2fa-backup-${new Date().toISOString().slice(0, 10)}.json`,
       );
       if (ok) {
-        trackExport("json");
         flashExported();
       }
     } catch (err) {
@@ -69,7 +67,6 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
     try {
       const uris = exportAsUris(accounts);
       await copySensitiveText(platform, uris);
-      trackExport("uri");
       flashCopied();
     } catch (err) {
       trackError(err, "transfer");
@@ -80,7 +77,6 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
   const processImportText = useCallback(
     (text: string) => {
       setError("");
-      const format = detectImportFormat(text);
       const bundle = parseImportBundle(text);
       if (!bundle || bundle.accounts.length === 0) {
         setError("未找到有效的账户数据");
@@ -91,7 +87,7 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
         setError(`所有 ${dupeCount} 个账户已存在`);
         return;
       }
-      setView({ kind: "preview", fresh: newAccounts, groups: bundle.groups, dupes: dupeCount, format });
+      setView({ kind: "preview", fresh: newAccounts, groups: bundle.groups, dupes: dupeCount });
     },
     [accounts],
   );
@@ -125,7 +121,6 @@ export function DataTransfer({ accounts, groups, onImport, onCancel }: DataTrans
   // 导入完成后由 store 关闭数据管理并给出提示，直接回到验证码列表。
   const handleConfirmImport = useCallback(() => {
     if (view.kind !== "preview") return;
-    trackImport(view.format, view.fresh.length);
     onImport(view.fresh, view.groups);
   }, [view, onImport]);
 

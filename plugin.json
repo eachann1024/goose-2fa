@@ -1,6 +1,6 @@
 {
   "pluginName": "鹅的验证",
-  "description": "本地存储密钥的双因素认证工具。数据默认只在本机；可选匿名使用统计默认关闭、经你同意后才发往 feedback-api.cooool.top，可在设置中关闭。隐私政策：https://goose.cooool.top/privacy/",
+  "description": "本地存储密钥的双因素认证工具。数据默认只在本机；匿名统计使用人数和报错（需你同意，不含任何账号和内容），发往 feedback-api.cooool.top，可在设置中关闭。隐私政策：https://goose.cooool.top/privacy/",
   "author": "Antigravity",
   "homepage": "https://github.com/eachann1024/goose-2fa",
   "version": "0.1.6",

@@ -182,6 +182,7 @@ function envelope() {
 export function track(name: string, props?: TelemetryProps) {
   if (!opts || !enabled() || !EVENT.test(name) || !Object.prototype.hasOwnProperty.call(ALLOWED, name)) return
   const keep = ALLOWED[name]
+  if (!keep) return
   const cleaned = cleanProps(props)
   queue.push({ name, props: Object.fromEntries(Object.entries(cleaned).filter(([k]) => keep.includes(k))) })
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE)
