@@ -17,6 +17,6 @@ export function detailFaceClass(viewState: ViewState): string {
     viewState === "opening" ? "is-entering" : "",
     viewState === "closing" ? "is-leaving" : "",
     viewState === "idle" ? "pointer-events-none" : "",
-    viewState === "open" ? "!transform-none !opacity-100" : "",
+    viewState === "open" ? "is-open" : "",
   ].join(" ");
 }

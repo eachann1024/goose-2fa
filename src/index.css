@@ -353,6 +353,11 @@
     overflow-y: auto;
   }
 
+  .view-detail.is-open {
+    opacity: 1;
+    transform: none;
+  }
+
   .view-list.is-leaving,
   .view-list.is-entering,
   .view-detail.is-leaving,
