@@ -43,8 +43,8 @@ export function PrivacyDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-3 overflow-hidden p-4">
-        <div className="flex items-center justify-between">
+      <DialogContent className="flex max-h-[calc(100vh-2rem)] flex-col gap-0 overflow-hidden p-0">
+        <div className="flex shrink-0 items-center justify-between px-4 pt-4 pb-3">
           <DialogTitle className="text-[15px]">隐私与统计</DialogTitle>
           <DialogClose
             className="icon-control rounded-md p-1 text-fg-muted"
@@ -54,41 +54,52 @@ export function PrivacyDialog({ onClose }: { onClose: () => void }) {
           </DialogClose>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-cell border bg-surface px-3.5 py-3">
-          <div className="min-w-0 flex-1">
-            <label htmlFor="telemetry-switch" className="block text-[13px] font-medium text-fg">
-              发送匿名使用统计
-            </label>
-            <p className="mt-0.5 text-[11.5px] leading-snug text-fg-muted">
-              只统计功能使用次数和报错类型，不含任何账号、密钥或验证码内容，关闭后会删除匿名编号
-            </p>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3">
+          <div className="flex items-center justify-between gap-3 rounded-cell border bg-surface px-3.5 py-3">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="telemetry-switch" className="block text-[13px] font-medium text-fg">
+                发送匿名使用统计
+              </label>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-fg-muted">
+                只统计使用人数和报错类型，不含账号、密钥或验证码
+              </p>
+            </div>
+            <Switch.Root
+              id="telemetry-switch"
+              checked={enabled}
+              onCheckedChange={handleToggle}
+              className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-border transition-colors data-checked:bg-accent"
+            >
+              <Switch.Thumb className="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-surface shadow-xs transition-transform data-checked:translate-x-[18px] data-checked:bg-accent-fg" />
+            </Switch.Root>
           </div>
-          <Switch.Root
-            id="telemetry-switch"
-            checked={enabled}
-            onCheckedChange={handleToggle}
-            className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-border transition-colors data-checked:bg-accent"
-          >
-            <Switch.Thumb className="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-surface shadow-xs transition-transform data-checked:translate-x-[18px] data-checked:bg-accent-fg" />
-          </Switch.Root>
+
+          <details className="group rounded-cell border bg-surface px-3.5 py-2.5 text-[11.5px] leading-relaxed text-fg-muted">
+            <summary className="cursor-pointer select-none text-[12px] font-medium text-fg">
+              发送到 {TELEMETRY_DISCLOSURE.host} 的内容
+            </summary>
+            <div className="mt-2 space-y-1.5">
+              <ul className="list-disc space-y-0.5 pl-4">
+                {TELEMETRY_DISCLOSURE.fields.map((field) => (
+                  <li key={field}>{field}</li>
+                ))}
+              </ul>
+              <p>{TELEMETRY_DISCLOSURE.never}</p>
+              <p>意见反馈同样连接 {TELEMETRY_DISCLOSURE.host}；更新通知取自 raw.githubusercontent.com 与 jsdelivr.net。</p>
+            </div>
+          </details>
+
+          {previewOpen ? (
+            <pre
+              aria-label="上报内容"
+              className="max-h-56 overflow-auto rounded-lg border bg-surface p-3 font-mono text-[11px] leading-relaxed text-fg-muted select-text"
+            >
+              {JSON.stringify(preview, null, 2)}
+            </pre>
+          ) : null}
         </div>
 
-        <div className="space-y-1.5 rounded-cell border bg-surface px-3.5 py-2.5 text-[11.5px] leading-relaxed text-fg-muted">
-          <p><span className="font-medium text-fg">上报域名：</span>{TELEMETRY_DISCLOSURE.host}</p>
-          <p><span className="font-medium text-fg">用途：</span>{TELEMETRY_DISCLOSURE.purpose}</p>
-          <div>
-            <p className="font-medium text-fg">上报字段：</p>
-            <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
-              {TELEMETRY_DISCLOSURE.fields.map((field) => (
-                <li key={field}>{field}</li>
-              ))}
-            </ul>
-          </div>
-          <p><span className="font-medium text-fg">绝不发送：</span>{TELEMETRY_DISCLOSURE.never}</p>
-          <p>联网说明：意见反馈连接 {TELEMETRY_DISCLOSURE.host}；更新通知拉取自 raw.githubusercontent.com 与 jsdelivr.net；账户密钥与验证码仅保存在本地。</p>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-3">
           <button
             type="button"
             className="text-[12px] text-fg-muted underline underline-offset-2 hover:text-fg"
@@ -106,18 +117,9 @@ export function PrivacyDialog({ onClose }: { onClose: () => void }) {
               setPreviewOpen((open) => !open);
             }}
           >
-            查看上报内容
+            {previewOpen ? "收起上报内容" : "查看上报内容"}
           </Button>
         </div>
-
-        {previewOpen ? (
-          <pre
-            aria-label="上报内容"
-            className="max-h-56 overflow-auto rounded-lg border bg-surface p-3 font-mono text-[11px] leading-relaxed text-fg-muted select-text"
-          >
-            {JSON.stringify(preview, null, 2)}
-          </pre>
-        ) : null}
       </DialogContent>
     </Dialog>
   );
