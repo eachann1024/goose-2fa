@@ -36,12 +36,31 @@ export function useFeedbackUnread() {
   );
 }
 
-function storageToken() {
-  const db = (window as { utools?: { dbStorage?: { getItem?: (key: string) => unknown } } }).utools?.dbStorage;
+export function migrateLegacyFeedbackToken() {
+  const db = (window as {
+    utools?: {
+      dbStorage?: {
+        getItem?: (key: string) => unknown;
+        removeItem?: (key: string) => void;
+      };
+    };
+  }).utools?.dbStorage;
+  if (!db) return;
   try {
-    const fromDb = db?.getItem?.(tokenKey);
-    if (typeof fromDb === "string" && fromDb) return fromDb;
-  } catch { /* 本地存储不可用时改读另一处 */ }
+    const fromDb = db.getItem?.(tokenKey);
+    if (typeof fromDb === "string" && fromDb) {
+      try {
+        if (!window.localStorage.getItem(tokenKey)) {
+          window.localStorage.setItem(tokenKey, fromDb);
+        }
+      } catch { /* ignore */ }
+    }
+    db.removeItem?.(tokenKey);
+  } catch { /* ignore */ }
+}
+
+function storageToken() {
+  migrateLegacyFeedbackToken();
   try {
     return window.localStorage.getItem(tokenKey) || "";
   } catch {
@@ -53,9 +72,7 @@ export function feedbackToken() {
   const existing = storageToken();
   if (existing) return existing;
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const db = (window as { utools?: { dbStorage?: { setItem?: (key: string, value: string) => void } } }).utools?.dbStorage;
-  try { db?.setItem?.(tokenKey, token); } catch { /* 写入失败仍尝试 localStorage */ }
-  try { window.localStorage.setItem(tokenKey, token); } catch { /* 任一处读回成功即可 */ }
+  try { window.localStorage.setItem(tokenKey, token); } catch { /* ignore */ }
   const saved = storageToken();
   if (saved) return saved;
   throw new Error("无法保存反馈身份，请检查本地存储后重试");

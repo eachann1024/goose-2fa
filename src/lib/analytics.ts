@@ -3,16 +3,20 @@ import {
   bucket,
   durationBucket,
   flush,
+  getTelemetryConsent,
   initTelemetry,
   isTelemetryEnabled,
+  needsTelemetryConsent,
   setTelemetryEnabled,
   subscribeTelemetry,
+  TELEMETRY_DISCLOSURE,
   telemetryPreview,
   track,
   trackError,
-  type TelemetryStorage,
 } from "./telemetry";
 import type { ViewMode } from "@/stores/accounts/store-types";
+
+export const PRIVACY_POLICY_URL = "https://cooool.top/privacy/goose-2fa";
 
 export type TelemetryModule =
   | "main"
@@ -54,22 +58,12 @@ function sanitizeEntry(code: unknown): string {
   return typeof code === "string" && ENTRY_CODES.has(code) ? code : "2fa";
 }
 
-function resolveStorage(): TelemetryStorage | undefined {
-  if (typeof window === "undefined") return undefined;
-  const db = (window as { utools?: { dbStorage?: Partial<TelemetryStorage> } }).utools?.dbStorage;
-  if (
-    db
-    && typeof db.getItem === "function"
-    && typeof db.setItem === "function"
-    && typeof db.removeItem === "function"
-  ) {
-    return {
-      getItem: (key) => db.getItem!(key),
-      setItem: (key, value) => db.setItem!(key, value),
-      removeItem: (key) => db.removeItem!(key),
-    };
-  }
-  return undefined;
+function cleanupLegacyTelemetryStorage() {
+  if (typeof window === "undefined") return;
+  try {
+    const db = (window as { utools?: { dbStorage?: { removeItem?: (key: string) => void } } }).utools?.dbStorage;
+    db?.removeItem?.("goose:telemetry:v1");
+  } catch { /* ignore */ }
 }
 
 function flushSession() {
@@ -140,11 +134,11 @@ export function initAppTelemetry(theme: () => string) {
     });
   }
 
+  cleanupLegacyTelemetryStorage();
   const sysInfo = typeof window !== "undefined" ? window.goose2fa?.getSystemInfo?.() : undefined;
   initTelemetry({
     project: "2fa",
     version,
-    storage: resolveStorage(),
     theme,
     ...(sysInfo?.osVersion ? { osVersion: () => sysInfo.osVersion } : {}),
     ...(sysInfo?.arch ? { arch: () => sysInfo.arch } : {}),
@@ -197,9 +191,12 @@ export function trackSync(ok: boolean) {
 
 export {
   bucket,
+  getTelemetryConsent,
   isTelemetryEnabled,
+  needsTelemetryConsent,
   setTelemetryEnabled,
   subscribeTelemetry,
+  TELEMETRY_DISCLOSURE,
   telemetryPreview,
   trackError,
 };

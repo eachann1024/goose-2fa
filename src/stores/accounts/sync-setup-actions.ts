@@ -1,6 +1,7 @@
 import type { AccountsState, StoreGet, StoreSet, StoreRuntime, StoreServices } from "./store-types";
 import { SYNC_ENABLED_KEY, SYNC_PATH_KEY } from "./preferences";
 
+const PLAINTEXT_SYNC_WARNING = "该文件是明文密钥，请勿放进 iCloud、网盘等同步目录。";
 export function createSyncSetupActions(set: StoreSet, get: StoreGet, runtime: StoreRuntime, services: StoreServices): Pick<AccountsState, "setSyncEnabled" | "selectSyncPath"> {
   return {
     setSyncEnabled: (enabled) => {
@@ -37,7 +38,7 @@ export function createSyncSetupActions(set: StoreSet, get: StoreGet, runtime: St
         if (epoch !== runtime.syncEpoch || !get().syncEnabled || get().syncPath !== path) return;
         if (source.status === "ok") {
           services.applySourceSnapshot(path, source, {
-            status: "success", error: null, notice: "已启用文件同步，以文件内容为准。",
+            status: "success", error: null, notice: `已启用文件同步，以文件内容为准。${PLAINTEXT_SYNC_WARNING}`,
           });
           return;
         }
@@ -86,7 +87,7 @@ export function createSyncSetupActions(set: StoreSet, get: StoreGet, runtime: St
           set({
             syncStatus: "idle",
             syncError: null,
-            syncNotice: "已记住路径，开启同步后以该文件为准。",
+            syncNotice: `已记住路径，开启同步后以该文件为准。${PLAINTEXT_SYNC_WARNING}`,
             syncNeedsCreate: false,
           });
           return;
@@ -94,14 +95,14 @@ export function createSyncSetupActions(set: StoreSet, get: StoreGet, runtime: St
         services.applySourceSnapshot(path, source, {
           status: "success",
           error: null,
-          notice: "已切换到数据源文件（内容以文件为准）。",
+          notice: `已切换到数据源文件（内容以文件为准）。${PLAINTEXT_SYNC_WARNING}`,
         });
         return;
       }
       if (services.isMissingFile(source.status)) {
         // 用户刚刚选定该路径（保存对话框），允许创建新文件。
         runtime.writeApproval = { path, mode: "create" };
-        set({ syncStatus: "idle", syncError: null, syncNotice: "该路径还没有数据文件，开启同步后会写入当前数据。", syncNeedsCreate: true });
+        set({ syncStatus: "idle", syncError: null, syncNotice: `该路径还没有数据文件，开启同步后会写入当前数据。${PLAINTEXT_SYNC_WARNING}`, syncNeedsCreate: true });
         if (get().syncEnabled) {
           runtime.skipLocalCache = true;
           set({ loadStatus: "ready", loadError: null });

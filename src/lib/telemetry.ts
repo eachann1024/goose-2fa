@@ -2,8 +2,12 @@
  * Anonymous telemetry (shared copy across goose-* uTools plugins; keep identical).
  *
  * Privacy contract:
- *  - identity = random 32-hex id created locally; deleted when the user turns telemetry off,
- *    regenerated on re-enable; never linked to the feedback token or uTools user;
+ *  - OFF by default. Nothing is queued, stored or sent until the user explicitly agrees
+ *    (consent = "granted") in the first-run notice or in settings;
+ *  - state lives ONLY in this device's localStorage (never utools.dbStorage / utools.db,
+ *    which sync across devices);
+ *  - identity = random 32-hex id created on consent; deleted when the user turns it off,
+ *    regenerated on re-enable; never linked to the feedback token or uTools user/nickname;
  *  - props are short enum tokens only ([A-Za-z0-9_.:+-], ≤40 chars, no long hex ids);
  *    titles, text, paths, URLs, search words, secrets or names can't pass the filter;
  *  - counts must go through `bucket()`; numbers are allowed only for `*_ms` keys;
@@ -14,17 +18,11 @@
 
 export type TelemetryValue = string | number | boolean
 export type TelemetryProps = Record<string, TelemetryValue>
-
-export interface TelemetryStorage {
-  getItem(key: string): unknown
-  setItem(key: string, value: string): void
-  removeItem(key: string): void
-}
+export type TelemetryConsent = "unset" | "granted" | "denied"
 
 export interface TelemetryOptions {
   project: "notes" | "2fa" | "mark" | "monitor"
   version: string
-  storage?: TelemetryStorage
   theme?: () => string
   osVersion?: () => string
   arch?: () => string
@@ -32,10 +30,12 @@ export interface TelemetryOptions {
   endpoint?: string
 }
 
-interface State { enabled: boolean; did: string | null }
+interface State { consent: TelemetryConsent; did: string | null }
 interface QueuedEvent { name: string; props: TelemetryProps }
 
-const KEY = "goose:telemetry:v1"
+const ENDPOINT = "https://feedback-api.cooool.top/api/telemetry"
+const KEY = "goose:telemetry:v2"
+const LEGACY_KEY = "goose:telemetry:v1"
 const TOKEN = /^[A-Za-z0-9_.:+-]{1,40}$/
 const LONG_HEX = /[0-9a-f]{16,}/i
 const EVENT = /^[a-z][a-z0-9_.]{1,47}$/
@@ -44,15 +44,29 @@ const FLUSH_MS = 60_000
 const MAX_QUEUE = 200
 const ERROR_REPEAT = 5
 
+/** Text for the first-run notice, settings page and store description. Keep UI copy in sync. */
+export const TELEMETRY_DISCLOSURE = {
+  host: "feedback-api.cooool.top",
+  endpoint: ENDPOINT,
+  purpose: "了解有多少人在用、哪些功能常用、哪里出错，用来决定先修什么、先做什么",
+  fields: [
+    "随机匿名编号（同意时在本机生成，关闭即删除，不与账号或昵称关联）",
+    "插件版本、uTools 主版本、系统类型与主版本、CPU 架构、界面语言、主题",
+    "功能事件名称（如打开插件、使用某个功能）与粗略数量区间、使用时长区间",
+    "出错时的错误类型和所在模块名（不含错误内容）",
+  ],
+  never: "不发送任何内容数据：标题、正文、文件路径、网址、搜索词、密钥、账号或昵称都不会上报",
+  where: "设置 → 隐私与统计，可随时开关",
+} as const
+
 let opts: TelemetryOptions | null = null
-let state: State = { enabled: true, did: null }
+let state: State = { consent: "unset", did: null }
 let queue: QueuedEvent[] = []
 let timer: ReturnType<typeof setInterval> | null = null
 const errorSeen = new Map<string, number>()
 const listeners = new Set<() => void>()
 
-function store(): TelemetryStorage | null {
-  if (opts?.storage) return opts.storage
+function store(): Storage | null {
   try { return typeof window !== "undefined" ? window.localStorage : null } catch { return null }
 }
 
@@ -63,22 +77,35 @@ function randomId() {
 }
 
 function load() {
+  // v1 was on-by-default without consent: drop it, everyone starts from "unset".
+  try { store()?.removeItem(LEGACY_KEY) } catch { /* ignore */ }
   try {
     const raw = store()?.getItem(KEY)
-    const data = typeof raw === "string" ? JSON.parse(raw) : raw
+    const data = raw ? JSON.parse(raw) : null
     if (data && typeof data === "object") {
-      state = {
-        enabled: data.enabled !== false,
-        did: typeof data.did === "string" && /^[0-9a-f]{32}$/.test(data.did) ? data.did : null,
-      }
+      const consent: TelemetryConsent = data.consent === "granted" || data.consent === "denied" ? data.consent : "unset"
+      const did = typeof data.did === "string" && /^[0-9a-f]{32}$/.test(data.did) ? data.did : null
+      state = consent === "granted" ? { consent, did: did || randomId() } : { consent, did: null }
     }
-  } catch { /* corrupt → defaults */ }
-  if (state.enabled && !state.did) state.did = randomId()
+  } catch { /* corrupt → defaults (off) */ }
   save()
 }
 
 function save() {
-  try { store()?.setItem(KEY, JSON.stringify(state)) } catch { /* ignore */ }
+  try {
+    if (state.consent === "unset") store()?.removeItem(KEY)
+    else store()?.setItem(KEY, JSON.stringify(state))
+  } catch { /* ignore */ }
+}
+
+function enabled() {
+  return state.consent === "granted" && !!state.did
+}
+
+function syncTimer() {
+  if (typeof window === "undefined" || !opts) return
+  if (enabled() && !timer) timer = setInterval(() => void flush(), FLUSH_MS)
+  if (!enabled() && timer) { clearInterval(timer); timer = null }
 }
 
 function cleanToken(value: unknown) {
@@ -148,7 +175,7 @@ function envelope() {
 }
 
 export function track(name: string, props?: TelemetryProps) {
-  if (!opts || !state.enabled || !state.did || !EVENT.test(name)) return
+  if (!opts || !enabled() || !EVENT.test(name)) return
   queue.push({ name, props: cleanProps(props) })
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE)
   if (queue.length >= 50) void flush()
@@ -156,6 +183,7 @@ export function track(name: string, props?: TelemetryProps) {
 }
 
 export function trackError(error: unknown, module?: string) {
+  if (!enabled()) return
   const type = cleanToken((error as { name?: unknown })?.name) || "Error"
   const mod = cleanToken(module || (() => { try { return opts?.module?.() } catch { return "" } })()) || "unknown"
   const key = `${type}:${mod}`
@@ -165,10 +193,10 @@ export function trackError(error: unknown, module?: string) {
 }
 
 export async function flush(useBeacon = false) {
-  if (!opts || !state.enabled || !state.did || !queue.length) return
+  if (!opts || !enabled() || !queue.length) return
   const events = queue.splice(0, 50)
   const body = JSON.stringify({ v: 1, project: opts.project, did: state.did, app: envelope(), events })
-  const url = opts.endpoint || "https://feedback-api.cooool.top/api/telemetry"
+  const url = opts.endpoint || ENDPOINT
   try {
     if (useBeacon && typeof navigator !== "undefined" && navigator.sendBeacon?.(url, new Blob([body], { type: "text/plain" }))) return
     await fetch(url, { method: "POST", body, headers: { "content-type": "text/plain" }, keepalive: true, credentials: "omit", referrerPolicy: "no-referrer" })
@@ -185,26 +213,37 @@ export function initTelemetry(options: TelemetryOptions) {
   window.addEventListener("unhandledrejection", e => trackError(e.reason ?? { name: "Rejection" }))
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(true) })
   window.addEventListener("pagehide", () => void flush(true))
-  timer = setInterval(() => void flush(), FLUSH_MS)
+  syncTimer()
 }
 
 export function isTelemetryEnabled() {
-  return state.enabled
+  return enabled()
 }
 
+export function getTelemetryConsent(): TelemetryConsent {
+  return state.consent
+}
+
+/** True until the user has answered the first-run notice (agree or decline). */
+export function needsTelemetryConsent() {
+  return state.consent === "unset"
+}
+
+/** Agree (true) or decline/turn off (false). Turning off deletes the id and drops the queue. */
 export function setTelemetryEnabled(enabled: boolean) {
-  if (enabled === state.enabled) return
-  if (enabled) state = { enabled: true, did: randomId() }
-  else { state = { enabled: false, did: null }; queue = [] }
+  if (enabled) state = { consent: "granted", did: state.consent === "granted" && state.did ? state.did : randomId() }
+  else { state = { consent: "denied", did: null }; queue = [] }
   save()
+  syncTimer()
   listeners.forEach(fn => fn())
 }
 
 /** What would be sent right now — shown in the settings "查看上报内容" panel. */
 export function telemetryPreview() {
   return {
-    enabled: state.enabled,
-    endpoint: opts?.endpoint || "https://feedback-api.cooool.top/api/telemetry",
+    enabled: enabled(),
+    consent: state.consent,
+    endpoint: opts?.endpoint || ENDPOINT,
     project: opts?.project || "",
     app: envelope(),
     pending: queue.map(e => ({ ...e, props: { ...e.props } })),

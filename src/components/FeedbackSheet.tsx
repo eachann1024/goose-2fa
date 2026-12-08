@@ -40,25 +40,32 @@ export function FeedbackSheet({ project = "2fa", onClose }: { project?: string; 
   useEffect(() => {
     let active = true;
     const abort = new AbortController();
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
     const refresh = async () => {
-      if (document.visibilityState === "hidden") return;
+      if (!active || document.visibilityState === "hidden") return;
       try {
         const result = await loadFeedback(project, abort.signal);
-        if (active) { setMessages(result.messages); setStatus(""); }
+        if (active) {
+          attempt = 0;
+          setMessages(result.messages);
+          setStatus("");
+        }
       } catch (error) {
-        if (active) setStatus(error instanceof Error ? error.message : "加载失败，请稍后重试");
+        if (!active || abort.signal.aborted) return;
+        setStatus(error instanceof Error ? error.message : "加载失败，请稍后重试");
+        if (attempt < 3) {
+          const delay = 5000 * 2 ** attempt;
+          attempt += 1;
+          retryTimer = setTimeout(() => void refresh(), delay);
+        }
       } finally { if (active) setLoading(false); }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 15000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
       abort.abort();
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
     };
   }, [project]);
 
@@ -80,8 +87,6 @@ export function FeedbackSheet({ project = "2fa", onClose }: { project?: string; 
       body.set("message", message.trim());
       body.set("contact", contact.trim());
       body.set("leave_blank", "");
-      const username = (window as { utools?: { getUser?: () => { nickname?: string } } }).utools?.getUser?.()?.nickname;
-      if (username) body.set("username", username);
       images.forEach((file) => body.append("images", file));
       if (video) body.set("video", video);
       const response = await feedbackFetch("/api/feedback", { method: "POST", body, signal: controller.current.signal }, 120000);

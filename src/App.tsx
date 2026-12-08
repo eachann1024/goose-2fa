@@ -4,6 +4,7 @@ import { usePlatform } from "@/platform/context";
 import { Header } from "@/components/Header";
 import { FeedbackSheet } from "@/components/FeedbackSheet";
 import { PrivacyDialog } from "@/components/PrivacyDialog";
+import { TelemetryConsentDialog } from "@/components/TelemetryConsentDialog";
 import { CodeGrid } from "@/components/CodeGrid";
 import { AddAccount } from "@/components/AddAccount";
 import { DataTransfer } from "@/components/DataTransfer";
@@ -13,14 +14,15 @@ import { VaultLoadState } from "@/components/VaultLoadState";
 import { Toast } from "@/components/Toast";
 import { DetailLayer } from "@/components/DetailLayer";
 import type { AccountData } from "@/lib/types";
-import { checkFeedbackUnread } from "@/lib/feedback";
-import { resolveTelemetryModule, setTelemetryModule, trackAccountCount } from "@/lib/analytics";
+import { migrateLegacyFeedbackToken } from "@/lib/feedback";
+import { needsTelemetryConsent, resolveTelemetryModule, setTelemetryModule, trackAccountCount } from "@/lib/analytics";
 import { useHostTheme, usePluginSession } from "@/lib/use-host-session";
 import { listFaceClass, type ViewState } from "@/lib/view-transition";
 
 export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(() => needsTelemetryConsent());
   const platform = usePlatform();
   const accounts = useAccounts((s) => s.accounts);
   const trash = useAccounts((s) => s.trash);
@@ -82,16 +84,7 @@ export default function App() {
   usePluginSession(load, setSearchQuery, setQuickQuery, setQuickMode);
 
   useEffect(() => {
-    const tick = () => { void checkFeedbackUnread("2fa"); };
-    tick();
-    const timer = setInterval(tick, 60000);
-    window.addEventListener("focus", tick);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", tick);
-      document.removeEventListener("visibilitychange", tick);
-    };
+    migrateLegacyFeedbackToken();
   }, []);
 
   const dismissNotice = useCallback(() => setNotice(null), [setNotice]);
@@ -254,6 +247,7 @@ export default function App() {
       />
       {feedbackOpen ? <FeedbackSheet onClose={() => setFeedbackOpen(false)} /> : null}
       {privacyOpen ? <PrivacyDialog onClose={() => setPrivacyOpen(false)} /> : null}
+      {consentOpen ? <TelemetryConsentDialog onDone={() => setConsentOpen(false)} /> : null}
     </div>
     </Activity>
     {loadStatus === "ready" && !quickMode && !showTrash && <Toast notice={notice} onDismiss={dismissNotice} raised={editMode} />}

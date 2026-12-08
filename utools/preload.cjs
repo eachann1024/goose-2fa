@@ -172,21 +172,75 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
   const AUTHORIZED_SYNC_PATHS_KEY = "goose-2fa-authorized-sync-paths";
   let authorizedSyncPaths = null;
 
+  const getLocalDataDir = () => {
+    const fs = require("fs");
+    const path = require("path");
+    let dir;
+    try { dir = utools?.getPluginLocalDataPath?.(); } catch {}
+    if (typeof dir !== "string" || !path.isAbsolute(dir)) {
+      try {
+        const userData = utools?.getPath?.("userData");
+        if (typeof userData === "string" && path.isAbsolute(userData)) {
+          dir = path.join(userData, "goose-2fa-local");
+        }
+      } catch {}
+    }
+    if (typeof dir !== "string" || !path.isAbsolute(dir)) {
+      dir = path.join(require("os").homedir(), ".goose-2fa-local");
+    }
+    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch {}
+    return dir;
+  };
+
+  const getAuthorizedPathsFile = () => {
+    const path = require("path");
+    return path.join(getLocalDataDir(), "authorized-sync-paths.json");
+  };
+
+  const writeAuthorizedPathsFile = (list) => {
+    try {
+      const fs = require("fs");
+      const file = getAuthorizedPathsFile();
+      fs.writeFileSync(file, JSON.stringify(list), { encoding: "utf8", mode: 0o600 });
+    } catch {}
+  };
+
   const loadAuthorizedSyncPaths = () => {
     if (authorizedSyncPaths) return authorizedSyncPaths;
     const paths = new Set();
     try {
-      const raw = utools?.dbStorage?.getItem?.(AUTHORIZED_SYNC_PATHS_KEY);
-      const list = typeof raw === "string" ? JSON.parse(raw) : raw;
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (typeof item === "string" && item) paths.add(item);
+      const fs = require("fs");
+      const file = getAuthorizedPathsFile();
+      if (fs.existsSync(file)) {
+        const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === "string" && item) paths.add(item);
+          }
         }
       }
+    } catch {}
+    try {
+      const raw = utools?.dbStorage?.getItem?.(AUTHORIZED_SYNC_PATHS_KEY);
+      const list = typeof raw === "string" ? JSON.parse(raw) : raw;
+      let migrated = false;
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (typeof item === "string" && item) {
+            paths.add(item);
+            migrated = true;
+          }
+        }
+      }
+      if (migrated) writeAuthorizedPathsFile(Array.from(paths).slice(-20));
+      if (raw != null) utools?.dbStorage?.removeItem?.(AUTHORIZED_SYNC_PATHS_KEY);
     } catch {}
     authorizedSyncPaths = paths;
     return paths;
   };
+
+  // 启动时迁移并清理同步库里的旧本机路径记录。
+  loadAuthorizedSyncPaths();
 
   const authorizeSyncPath = (resolvedPath) => {
     if (typeof resolvedPath !== "string" || !resolvedPath) return;
@@ -194,9 +248,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     paths.add(resolvedPath);
     const list = Array.from(paths).slice(-20);
     authorizedSyncPaths = new Set(list);
-    try {
-      utools?.dbStorage?.setItem?.(AUTHORIZED_SYNC_PATHS_KEY, JSON.stringify(list));
-    } catch {}
+    writeAuthorizedPathsFile(list);
   };
 
   const isAuthorizedSyncPath = (filePath) => {
@@ -209,19 +261,14 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
 
   const getDefaultSyncPath = () => {
     const path = require("path");
-    let documents;
-    try { documents = utools.getPath?.("documents"); } catch {}
-    if (typeof documents !== "string" || !path.isAbsolute(documents)) {
-      documents = path.join(require("os").homedir(), "Documents");
-    }
-    return resolveSyncPath(path.join(documents, "goose-2fa.json"));
+    return resolveSyncPath(path.join(getLocalDataDir(), "goose-2fa.json"));
   };
 
   const selectSyncPath = (mode = "new") => {
     try {
       if (mode === "existing") {
         const files = utools.showOpenDialog({
-          title: "选择已有数据源文件",
+          title: "选择已有数据源文件（明文密钥，请勿放进同步目录）",
           buttonLabel: "选择",
           filters: [{ name: "JSON 文件", extensions: ["json"] }],
           properties: ["openFile"],
@@ -230,10 +277,11 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
         if (!picked) return null;
         const resolved = resolveSyncPath(picked);
         authorizeSyncPath(resolved);
+        utools.showNotification?.("该文件是明文密钥，请勿放进 iCloud、网盘等同步目录");
         return resolved;
       }
       const filePath = utools.showSaveDialog({
-        title: "新建数据源文件",
+        title: "新建数据源文件（明文密钥，请勿放进同步目录）",
         defaultPath: getDefaultSyncPath(),
         buttonLabel: "新建",
         filters: [{ name: "JSON 文件", extensions: ["json"] }],
@@ -245,6 +293,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
       if (!filePath) return null;
       const resolved = resolveSyncPath(filePath);
       authorizeSyncPath(resolved);
+      utools.showNotification?.("该文件是明文密钥，请勿放进 iCloud、网盘等同步目录");
       return resolved;
     } catch (err) {
       console.error("[goose-2fa] select sync path failed:", err);

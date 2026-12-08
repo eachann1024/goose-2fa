@@ -5,10 +5,21 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   isTelemetryEnabled,
+  PRIVACY_POLICY_URL,
   setTelemetryEnabled,
   subscribeTelemetry,
+  TELEMETRY_DISCLOSURE,
   telemetryPreview,
 } from "@/lib/analytics";
+
+function openExternal(url: string) {
+  const u = (window as { utools?: { shellOpenExternal?: (u: string) => void } }).utools;
+  if (typeof u?.shellOpenExternal === "function") {
+    u.shellOpenExternal(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
 
 export function PrivacyDialog({ onClose }: { onClose: () => void }) {
   const [enabled, setEnabled] = useState(() => isTelemetryEnabled());
@@ -62,11 +73,29 @@ export function PrivacyDialog({ onClose }: { onClose: () => void }) {
           </Switch.Root>
         </div>
 
-        <p className="text-[11.5px] leading-relaxed text-fg-muted">
-          联网说明：匿名统计与意见反馈连接 feedback-api.cooool.top；更新通知拉取自 raw.githubusercontent.com 与 jsdelivr.net；账户密钥与验证码仅保存在本地。
-        </p>
+        <div className="space-y-1.5 rounded-cell border bg-surface px-3.5 py-2.5 text-[11.5px] leading-relaxed text-fg-muted">
+          <p><span className="font-medium text-fg">上报域名：</span>{TELEMETRY_DISCLOSURE.host}</p>
+          <p><span className="font-medium text-fg">用途：</span>{TELEMETRY_DISCLOSURE.purpose}</p>
+          <div>
+            <p className="font-medium text-fg">上报字段：</p>
+            <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+              {TELEMETRY_DISCLOSURE.fields.map((field) => (
+                <li key={field}>{field}</li>
+              ))}
+            </ul>
+          </div>
+          <p><span className="font-medium text-fg">绝不发送：</span>{TELEMETRY_DISCLOSURE.never}</p>
+          <p>联网说明：意见反馈连接 {TELEMETRY_DISCLOSURE.host}；更新通知拉取自 raw.githubusercontent.com 与 jsdelivr.net；账户密钥与验证码仅保存在本地。</p>
+        </div>
 
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            className="text-[12px] text-fg-muted underline underline-offset-2 hover:text-fg"
+            onClick={() => openExternal(PRIVACY_POLICY_URL)}
+          >
+            隐私政策
+          </button>
           <Button
             type="button"
             variant="outline"
