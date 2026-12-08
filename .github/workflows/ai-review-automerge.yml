@@ -1,9 +1,12 @@
-# AI 审核使用 Codex CLI 与 CODEX_AUTH_JSON（ChatGPT 登录），参考鹅笔记。
+# AI 审核使用 Codex CLI，经 tailnet 调用 Mac 上的 Magpie（OpenAI 兼容）。
+# 主模型 group/grok，失败或结果不合法再试一次 r/codex/gpt-6.2-sol。
+# 不使用 ChatGPT 登录，也不读取 CODEX_AUTH_JSON。
 # 审核只读默认分支脚本和 PR diff，不执行 PR 代码。
 # 仓库主人的同仓库 PR 在 safe_to_merge 时可以自动合并受保护路径；密钥路径始终转人工。
-# fork 不跑审核/合并：不检出 PR 代码，也不注入 CODEX_AUTH_JSON。
+# fork 不跑审核/合并：不检出 PR 代码，也不加入 tailnet。
 # workflow_dispatch 仅验收审核结果，不触发合并、评论或标签。
-# Secret 缺失、审核异常或输出不合法时失败。审核 JSON 只走 artifact，不走 job output。
+# Tailscale 身份缺失、Mac Magpie 不可达、审核异常或输出不合法时失败。不回退 ChatGPT。
+# 审核 JSON 只走 artifact，不走 job output。
 
 name: AI review & auto-merge
 
@@ -43,8 +46,9 @@ env:
 jobs:
   review:
     name: ai-review
+    environment: release-notes
     # 只审同仓库、作者是仓库主人的非草稿 PR（作者名与 env.ALLOWED_AUTHORS 保持一致）。
-    # fork 不进入本 job：不检出 PR 代码，也不注入 CODEX_AUTH_JSON。labeled 只在自动合并标签时触发。
+    # fork 不进入本 job：不检出 PR 代码，也不加入 tailnet。labeled 只在自动合并标签时触发。
     if: >-
       github.event_name == 'pull_request_target' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -55,6 +59,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
       issues: write
       pull-requests: write
     steps:
@@ -63,10 +68,58 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Codex review (ChatGPT login)
+      # 审核前短时加入 tailnet。身份只在 Environment release-notes。
+      # 只检查 Mac Magpie 100.118.27.43:3425。不要求已下线的 VPS。
+      # 加入失败或端口不可达就让审核失败，不回退 ChatGPT 登录。
+      - name: Detect tailnet identity
+        id: tailnet
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+        run: |
+          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=release-notes::未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，未加入 tailnet。"
+          fi
+      - name: Join tailnet
+        id: tailscale
+        if: steps.tailnet.outputs.ready == 'yes'
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci-release-notes
+          version: "1.104.4"
+          ping: "100.118.27.43"
+          timeout: 1m
+          retry: "2"
+          args: --shields-up
+      - name: Check Mac Magpie TCP 3425
+        id: mac_magpie
+        run: |
+          if timeout 10 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+            echo "reachable=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "reachable=no" >> "$GITHUB_OUTPUT"
+            echo "Mac Magpie（100.118.27.43:3425）不可达。"
+          fi
+      - name: Require Mac Magpie
+        if: steps.mac_magpie.outputs.reachable != 'yes'
+        run: |
+          if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
+            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+            exit 1
+          fi
+          echo "已尝试加入 tailnet，但 Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+          exit 1
+      - name: Codex review (Mac Magpie)
         id: pragent
         env:
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
+          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -85,12 +138,14 @@ jobs:
 
   validate:
     name: ai-review-validation
+    environment: release-notes
     # 手动验收仅生成审核结果；不调用合并闸门、不写评论或标签。
     if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
       pull-requests: read
     steps:
       - name: Checkout trusted review script
@@ -119,9 +174,55 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'sha={sha}\n')
           PY
-      - name: Validate Codex review (read-only)
+      # 与 review job 相同：只连 Mac Magpie，不可达就失败，不回退 ChatGPT 登录。
+      - name: Detect tailnet identity
+        id: tailnet
         env:
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+        run: |
+          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=release-notes::未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，未加入 tailnet。"
+          fi
+      - name: Join tailnet
+        id: tailscale
+        if: steps.tailnet.outputs.ready == 'yes'
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci-release-notes
+          version: "1.104.4"
+          ping: "100.118.27.43"
+          timeout: 1m
+          retry: "2"
+          args: --shields-up
+      - name: Check Mac Magpie TCP 3425
+        id: mac_magpie
+        run: |
+          if timeout 10 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+            echo "reachable=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "reachable=no" >> "$GITHUB_OUTPUT"
+            echo "Mac Magpie（100.118.27.43:3425）不可达。"
+          fi
+      - name: Require Mac Magpie
+        if: steps.mac_magpie.outputs.reachable != 'yes'
+        run: |
+          if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
+            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+            exit 1
+          fi
+          echo "已尝试加入 tailnet，但 Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+          exit 1
+      - name: Validate Codex review (Mac Magpie)
+        env:
+          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
+          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ inputs.pr_number }}

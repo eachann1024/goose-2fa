@@ -1,24 +1,63 @@
 #!/usr/bin/env bash
-# 用仓库 Secret 里的 Codex ChatGPT 登录审核 PR diff。不执行 PR 里的脚本。
+# 经 tailnet 调用 Mac Magpie 审核 PR diff。不执行 PR 里的脚本，不使用 ChatGPT 登录。
 set -euo pipefail
 
-if [ -z "${CODEX_AUTH_JSON:-}" ]; then
-  echo "缺少 CODEX_AUTH_JSON" >&2
+if [ "${MAC_MAGPIE_REACHABLE:-}" != "yes" ]; then
+  echo "Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
   exit 1
 fi
 
+# 只允许 Mac 的 Tailscale CGNAT 地址。接受带或不带 /v1 的源地址。
+normalize_magpie_base() {
+  local raw="${1%/}"
+  case "$raw" in
+    http://100.118.27.43:3425) raw="${raw}/v1" ;;
+    http://100.118.27.43:3425/v1) ;;
+    *)
+      echo "MAGPIE_BASE_URL 只能是 Mac Magpie http://100.118.27.43:3425/v1" >&2
+      return 1
+      ;;
+  esac
+  printf '%s' "$raw"
+}
+
+magpie_base="$(normalize_magpie_base "${MAGPIE_BASE_URL:-http://100.118.27.43:3425/v1}")" || exit 1
+# Magpie 接受 Authorization: Bearer magpie。不从 CODEX_AUTH_JSON 写 auth.json。
+export MAGPIE_API_KEY="${MAGPIE_API_KEY:-magpie}"
+unset CODEX_AUTH_JSON || true
+
+: "${RUNNER_TEMP:=${TMPDIR:-/tmp}}"
 review_codex_home="${RUNNER_TEMP}/codex-home"
 trap 'rm -rf "$review_codex_home"' EXIT
 mkdir -p "$review_codex_home"
-printf '%s' "$CODEX_AUTH_JSON" > "$review_codex_home/auth.json"
-chmod 600 "$review_codex_home/auth.json"
-unset CODEX_AUTH_JSON
-cat > "$review_codex_home/config.toml" <<'CFG'
-approval_policy = "never"
-sandbox_mode = "read-only"
-model = "gpt-6.1-sol"
-model_reasoning_effort = "medium"
+rm -f "$review_codex_home/auth.json"
+chmod 700 "$review_codex_home"
+
+# Codex CLI 0.159.2 已移除 wire_api = "chat"，写上会在读配置时直接失败。
+# 因此这里用 responses：base_url 指向 Magpie /v1，由 CLI 请求 /v1/responses。
+write_config() {
+  local model="$1"
+  local effort="$2"
+  {
+    echo 'approval_policy = "never"'
+    echo 'sandbox_mode = "read-only"'
+    echo 'model_provider = "magpie"'
+    printf 'model = "%s"\n' "$model"
+    if [ -n "$effort" ]; then
+      printf 'model_reasoning_effort = "%s"\n' "$effort"
+    fi
+    cat <<CFG
+
+[model_providers.magpie]
+name = "Magpie"
+base_url = "${magpie_base}"
+env_key = "MAGPIE_API_KEY"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
 CFG
+  } > "$review_codex_home/config.toml"
+}
 
 npm install -g @openai/codex@0.159.2 >&2
 
@@ -70,15 +109,40 @@ PROMPT
   echo '```'
 } >> "$prompt_file"
 
-out="${RUNNER_TEMP}/review.json"
-env -u GH_TOKEN -u GITHUB_TOKEN -u CODEX_AUTH_JSON CODEX_HOME="$review_codex_home" codex exec \
-  --ephemeral \
-  --disable shell_tool \
-  --skip-git-repo-check \
-  -s read-only \
-  --output-schema .github/codex-review/schema.json \
-  -o "$out" \
-  - < "$prompt_file" >&2
+review_once() {
+  local model="$1"
+  local effort="$2"
+  local out="$3"
+  write_config "$model" "$effort"
+  rm -f "$out"
+  if ! env -u GH_TOKEN -u GITHUB_TOKEN -u CODEX_AUTH_JSON \
+    MAGPIE_API_KEY="$MAGPIE_API_KEY" \
+    CODEX_HOME="$review_codex_home" \
+    codex exec \
+      --ephemeral \
+      --disable shell_tool \
+      --skip-git-repo-check \
+      -s read-only \
+      -m "$model" \
+      --output-schema .github/codex-review/schema.json \
+      -o "$out" \
+      - < "$prompt_file" >&2; then
+    echo "模型 ${model} 调用失败" >&2
+    return 1
+  fi
+  if [ ! -s "$out" ]; then
+    echo "模型 ${model} 输出为空" >&2
+    return 1
+  fi
+  python3 .github/codex-review/parse_review.py "$out"
+}
 
-# 取最后一条带 merge_recommendation 的完整 JSON。多段 JSON / 尾部杂行不能让 json.load 报 Extra data。
-python3 .github/codex-review/parse_review.py "$out"
+primary_out="${RUNNER_TEMP}/review-group-grok.json"
+fallback_out="${RUNNER_TEMP}/review-gpt-6.2-sol.json"
+if ! review_once "group/grok" "" "$primary_out"; then
+  echo "主模型 group/grok 失败或结果不合法，改用 r/codex/gpt-6.2-sol 重试一次。" >&2
+  if ! review_once "r/codex/gpt-6.2-sol" "medium" "$fallback_out"; then
+    echo "备用模型 r/codex/gpt-6.2-sol 也失败或结果不合法，AI 审核失败。" >&2
+    exit 1
+  fi
+fi
