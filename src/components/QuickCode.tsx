@@ -184,7 +184,7 @@ const QuickRow = memo(function QuickRow({
         <span className="truncate text-[13px] font-medium text-fg">{displayName}</span>
         {account.issuer && <span className="truncate text-[11px] text-fg-faint">{account.name}</span>}
       </span>
-      <span className={`font-mono text-[22px] font-semibold tracking-[0.06em] ${isLow ? "text-timer-low" : selected ? "text-accent" : "text-fg"}`}>
+      <span className={`font-mono tabular-nums text-[22px] font-semibold tracking-[0.06em] ${isLow ? "text-timer-low" : selected ? "text-accent" : "text-fg"}`}>
         {formatCode(code)}
       </span>
       {isTotp ? (
