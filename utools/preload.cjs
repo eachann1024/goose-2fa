@@ -233,13 +233,13 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
         }
       }
       if (migrated) writeAuthorizedPathsFile(Array.from(paths).slice(-20));
-      if (raw != null) utools?.dbStorage?.removeItem?.(AUTHORIZED_SYNC_PATHS_KEY);
+      // 旧记录只读不删：同步库会把删除同步到其它设备，让还没迁移的设备失去读取授权。
     } catch {}
     authorizedSyncPaths = paths;
     return paths;
   };
 
-  // 启动时迁移并清理同步库里的旧本机路径记录。
+  // 启动时把同步库里的旧本机路径记录迁移到本机文件。
   loadAuthorizedSyncPaths();
 
   const authorizeSyncPath = (resolvedPath) => {
