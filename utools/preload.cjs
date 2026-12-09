@@ -284,6 +284,13 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     return syncFileExists(legacy) ? legacy : getLocalDefaultSyncPath();
   };
 
+  /** 当前路径是新默认文件、而旧文稿文件仍在时返回旧路径，供启动时找回数据。 */
+  const getLegacySyncRecovery = (currentPath) => {
+    if (typeof currentPath !== "string" || currentPath !== getLocalDefaultSyncPath()) return "";
+    const legacy = getLegacyDefaultSyncPath();
+    return legacy !== currentPath && syncFileExists(legacy) ? legacy : "";
+  };
+
   const selectSyncPath = (mode = "new") => {
     try {
       if (mode === "existing") {
@@ -533,6 +540,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     saveToFile,
     readFromFile,
     getDefaultSyncPath,
+    getLegacySyncRecovery,
     selectSyncPath,
     resolveSyncPath,
     clearSyncLock,

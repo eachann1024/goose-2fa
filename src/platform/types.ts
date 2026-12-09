@@ -50,6 +50,8 @@ export interface PlatformAdapter {
   supportsFileSync?: boolean;
   /** 用户文档目录下的默认 JSON 文件路径。 */
   getDefaultSyncPath?(): string;
+  /** 当前路径是新默认文件且旧文稿文件仍在时，返回旧文件路径用于找回数据。 */
+  getLegacySyncRecovery?(currentPath: string): string;
   selectSyncPath?(mode?: "existing" | "new"): string | null | Promise<string | null>;
   /** 把路径解析到真实文件/真实父目录；同一文件的不同别名必须落到同一把锁。 */
   resolveSyncPath?(path: string): string;

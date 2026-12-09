@@ -65,6 +65,10 @@ export function createUToolsAdapter(): PlatformAdapter {
       return api.getDefaultSyncPath?.() ?? "";
     },
 
+    getLegacySyncRecovery(currentPath: string): string {
+      return api.getLegacySyncRecovery?.(currentPath) ?? "";
+    },
+
     selectSyncPath(mode): string | null {
       return api.selectSyncPath?.(mode) ?? null;
     },

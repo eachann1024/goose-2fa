@@ -260,6 +260,7 @@ describe("uTools 文档目录默认数据文件", () => {
       fs.writeFileSync(legacy, '{"app":"goose-2fa","accounts":[]}');
       assert.equal(bridge.getDefaultSyncPath(), legacy);
       assert.equal(bridge.readSyncFile(legacy).ok, true);
+      assert.equal(bridge.getLegacySyncRecovery(fresh), legacy);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
       fs.rmSync(local, { recursive: true, force: true });

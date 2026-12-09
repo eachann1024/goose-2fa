@@ -23,6 +23,7 @@ interface Goose2FA {
   saveToFile?: (content: string, defaultName: string) => boolean;
   readFromFile?: () => string | null;
   getDefaultSyncPath?: () => string;
+  getLegacySyncRecovery?: (currentPath: string) => string;
   selectSyncPath?: (mode?: "existing" | "new") => string | null;
   /** 解析到真实文件/真实父目录，避免同一文件出现两把锁 */
   resolveSyncPath?: (path: string) => string;

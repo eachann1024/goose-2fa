@@ -4,6 +4,7 @@ import { normalizeGroups, resolveSelectedGroup } from "@/lib/groups";
 import { trackError } from "@/lib/analytics";
 import type { AccountsState, StoreGet, StoreSet, StoreRuntime, StoreServices } from "./store-types";
 import { GROUP_KEY } from "./preferences";
+import { recoverLegacySource } from "./legacy-recovery";
 
 export function createLoadActions(set: StoreSet, get: StoreGet, runtime: StoreRuntime, services: StoreServices): Pick<AccountsState, "load" | "recoverFromSource"> {
   return {
@@ -17,6 +18,7 @@ export function createLoadActions(set: StoreSet, get: StoreGet, runtime: StoreRu
         const syncPath = get().syncPath;
         const fileMode = get().syncEnabled && Boolean(syncPath) && Boolean(runtime.platform.readSyncFile);
         if (fileMode) {
+          if (await recoverLegacySource(set, get, runtime, services, syncPath)) return;
           const epoch = runtime.syncEpoch;
           const source = await services.readSyncSource(syncPath);
           if (epoch !== runtime.syncEpoch || get().syncPath !== syncPath) return;
