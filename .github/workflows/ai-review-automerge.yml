@@ -69,7 +69,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # 审核前短时加入 tailnet。身份只在 Environment release-notes。
-      # 只检查 Mac Magpie 100.118.27.43:3425。不要求已下线的 VPS。
+      # 只检查 Mac Magpie（地址存放在 Environment release-notes Secrets）。不要求已下线的 VPS。
       # 加入失败或端口不可达就让审核失败，不回退 ChatGPT 登录。
       - name: Detect tailnet identity
         id: tailnet
@@ -93,32 +93,36 @@ jobs:
           audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci-release-notes
           version: "1.104.4"
-          ping: "100.118.27.43"
+          ping: ${{ secrets.MAC_MAGPIE_HOST }}
           timeout: 1m
           retry: "2"
           args: --shields-up
-      - name: Check Mac Magpie TCP 3425
+      - name: Check Mac Magpie TCP
         id: mac_magpie
+        env:
+          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
         run: |
-          if timeout 10 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+          hp=$(python3 -c 'import os; from urllib.parse import urlparse; u=urlparse((os.environ.get("MAGPIE_BASE_URL") or "").strip()); print(u.hostname or "", u.port or "")' 2>/dev/null || true)
+          read -r host port <<< "$hp"
+          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
             echo "reachable=yes" >> "$GITHUB_OUTPUT"
           else
             echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac Magpie（100.118.27.43:3425）不可达。"
+            echo "Mac Magpie 不可达。"
           fi
       - name: Require Mac Magpie
         if: steps.mac_magpie.outputs.reachable != 'yes'
         run: |
           if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
-            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
             exit 1
           fi
-          echo "已尝试加入 tailnet，但 Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+          echo "已尝试加入 tailnet，但 Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
           exit 1
       - name: Codex review (Mac Magpie)
         id: pragent
         env:
-          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
+          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
           MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -197,31 +201,35 @@ jobs:
           audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci-release-notes
           version: "1.104.4"
-          ping: "100.118.27.43"
+          ping: ${{ secrets.MAC_MAGPIE_HOST }}
           timeout: 1m
           retry: "2"
           args: --shields-up
-      - name: Check Mac Magpie TCP 3425
+      - name: Check Mac Magpie TCP
         id: mac_magpie
+        env:
+          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
         run: |
-          if timeout 10 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+          hp=$(python3 -c 'import os; from urllib.parse import urlparse; u=urlparse((os.environ.get("MAGPIE_BASE_URL") or "").strip()); print(u.hostname or "", u.port or "")' 2>/dev/null || true)
+          read -r host port <<< "$hp"
+          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
             echo "reachable=yes" >> "$GITHUB_OUTPUT"
           else
             echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac Magpie（100.118.27.43:3425）不可达。"
+            echo "Mac Magpie 不可达。"
           fi
       - name: Require Mac Magpie
         if: steps.mac_magpie.outputs.reachable != 'yes'
         run: |
           if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
-            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
             exit 1
           fi
-          echo "已尝试加入 tailnet，但 Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+          echo "已尝试加入 tailnet，但 Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
           exit 1
       - name: Validate Codex review (Mac Magpie)
         env:
-          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
+          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
           MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}

@@ -3,25 +3,32 @@
 set -euo pipefail
 
 if [ "${MAC_MAGPIE_REACHABLE:-}" != "yes" ]; then
-  echo "Mac Magpie（100.118.27.43:3425）不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
+  echo "Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
   exit 1
 fi
 
-# 只允许 Mac 的 Tailscale CGNAT 地址。接受带或不带 /v1 的源地址。
+# 只允许 Tailscale CGNAT 地址。接受带或不带 /v1 的源地址。
 normalize_magpie_base() {
-  local raw="${1%/}"
-  case "$raw" in
-    http://100.118.27.43:3425) raw="${raw}/v1" ;;
-    http://100.118.27.43:3425/v1) ;;
-    *)
-      echo "MAGPIE_BASE_URL 只能是 Mac Magpie http://100.118.27.43:3425/v1" >&2
-      return 1
-      ;;
-  esac
-  printf '%s' "$raw"
+  python3 - "$1" <<'PY'
+import ipaddress, sys
+from urllib.parse import urlparse
+raw = (sys.argv[1] or "").strip().rstrip("/")
+u = urlparse(raw)
+if u.scheme != "http" or not u.hostname or not u.port or u.username or u.password or u.query or u.fragment:
+    raise SystemExit(1)
+if u.path not in ("", "/v1"):
+    raise SystemExit(1)
+ip = ipaddress.ip_address(u.hostname)
+if ip not in ipaddress.ip_network("100.64.0.0/10"):
+    raise SystemExit(1)
+print(f"http://{u.hostname}:{u.port}/v1")
+PY
 }
 
-magpie_base="$(normalize_magpie_base "${MAGPIE_BASE_URL:-http://100.118.27.43:3425/v1}")" || exit 1
+magpie_base="$(normalize_magpie_base "${MAGPIE_BASE_URL:-}")" || {
+  echo "MAGPIE_BASE_URL 必须是合法的 Tailscale 内网 Magpie 地址" >&2
+  exit 1
+}
 # Magpie 接受 Authorization: Bearer magpie。不从 CODEX_AUTH_JSON 写 auth.json。
 export MAGPIE_API_KEY="${MAGPIE_API_KEY:-magpie}"
 unset CODEX_AUTH_JSON || true
