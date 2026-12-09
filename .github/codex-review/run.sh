@@ -144,12 +144,8 @@ review_once() {
   python3 .github/codex-review/parse_review.py "$out"
 }
 
-primary_out="${RUNNER_TEMP}/review-group-grok.json"
-fallback_out="${RUNNER_TEMP}/review-gpt-6.2-sol.json"
+primary_out="${RUNNER_TEMP}/review-group-low.json"
 if ! review_once "group/low" "" "$primary_out"; then
-  echo "主模型 group/low 失败或结果不合法，改用 r/codex/gpt-6.2-sol 重试一次。" >&2
-  if ! review_once "r/codex/gpt-6.2-sol" "medium" "$fallback_out"; then
-    echo "备用模型 r/codex/gpt-6.2-sol 也失败或结果不合法，AI 审核失败。" >&2
-    exit 1
-  fi
+  echo "模型 group/low 失败或结果不合法，AI 审核失败。" >&2
+  exit 1
 fi

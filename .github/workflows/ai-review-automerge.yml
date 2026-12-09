@@ -1,5 +1,5 @@
 # AI 审核使用 Codex CLI，经 tailnet 调用 Mac 上的 Magpie（OpenAI 兼容）。
-# 主模型 group/low，失败或结果不合法再试一次 r/codex/gpt-6.2-sol。
+# 只用模型 group/low。
 # 不使用 ChatGPT 登录，也不读取 CODEX_AUTH_JSON。
 # 审核只读默认分支脚本和 PR diff，不执行 PR 代码。
 # 仓库主人的同仓库 PR 在 safe_to_merge 时可以自动合并受保护路径；密钥路径始终转人工。
