@@ -241,20 +241,28 @@ describe("uTools 自动同步桥接文件写入", () => {
 
 
 describe("uTools 文档目录默认数据文件", () => {
-  it("使用宿主文档目录，并用同一个默认路径打开新建对话框", () => {
+  it("新用户用插件本地目录；文稿目录已有旧文件时继续读旧文件", () => {
     const directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "goose-2fa-documents-")));
+    const local = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "goose-2fa-local-")));
     let options;
     try {
       const bridge = loadBridge(undefined, {
-        getPath: (name) => { assert.equal(name, "documents"); return directory; },
+        getPath: (name) => (name === "documents" ? directory : null),
+        getPluginLocalDataPath: () => local,
         showSaveDialog: (input) => { options = input; return null; },
       });
-      assert.equal(bridge.getDefaultSyncPath(), path.join(directory, "goose-2fa.json"));
+      const fresh = path.join(local, "goose-2fa.json");
+      const legacy = path.join(directory, "goose-2fa.json");
+      assert.equal(bridge.getDefaultSyncPath(), fresh);
       bridge.selectSyncPath("new");
-      assert.equal(options.defaultPath, bridge.getDefaultSyncPath());
+      assert.equal(options.defaultPath, fresh);
       assert.deepEqual(fs.readdirSync(directory), []);
+      fs.writeFileSync(legacy, '{"app":"goose-2fa","accounts":[]}');
+      assert.equal(bridge.getDefaultSyncPath(), legacy);
+      assert.equal(bridge.readSyncFile(legacy).ok, true);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
+      fs.rmSync(local, { recursive: true, force: true });
     }
   });
 });

@@ -255,13 +255,33 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     const path = require("path");
     if (typeof filePath !== "string" || !path.isAbsolute(filePath)) return false;
     if (resolveSyncPath(filePath) !== filePath) return false;
-    if (filePath === getDefaultSyncPath()) return true;
+    if (filePath === getLocalDefaultSyncPath() || filePath === getLegacyDefaultSyncPath()) return true;
     return loadAuthorizedSyncPaths().has(filePath);
   };
 
-  const getDefaultSyncPath = () => {
+  const syncFileExists = (filePath) => {
+    try { return require("fs").statSync(filePath).isFile(); } catch { return false; }
+  };
+
+  const getLocalDefaultSyncPath = () => {
     const path = require("path");
     return resolveSyncPath(path.join(getLocalDataDir(), "goose-2fa.json"));
+  };
+
+  /** 0.1.64 之前的默认数据文件在文稿目录，老用户的数据仍在这里。 */
+  const getLegacyDefaultSyncPath = () => {
+    const path = require("path");
+    let documents;
+    try { documents = utools.getPath?.("documents"); } catch {}
+    if (typeof documents !== "string" || !path.isAbsolute(documents)) {
+      documents = path.join(require("os").homedir(), "Documents");
+    }
+    return resolveSyncPath(path.join(documents, "goose-2fa.json"));
+  };
+
+  const getDefaultSyncPath = () => {
+    const legacy = getLegacyDefaultSyncPath();
+    return syncFileExists(legacy) ? legacy : getLocalDefaultSyncPath();
   };
 
   const selectSyncPath = (mode = "new") => {
