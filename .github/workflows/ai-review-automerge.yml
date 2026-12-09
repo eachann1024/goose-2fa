@@ -1,11 +1,8 @@
-# AI 审核使用 Codex CLI，经 tailnet 调用 Mac 上的 Magpie（OpenAI 兼容）。
-# 主模型 group/grok，失败或结果不合法再试一次 r/codex/gpt-6.2-sol。
-# 不使用 ChatGPT 登录，也不读取 CODEX_AUTH_JSON。
-# 审核只读默认分支脚本和 PR diff，不执行 PR 代码。
-# 仓库主人的同仓库 PR 在 safe_to_merge 时可以自动合并受保护路径；密钥路径始终转人工。
-# fork 不跑审核/合并：不检出 PR 代码，也不加入 tailnet。
+# AI 审核使用 Codex CLI，经 Cloudflare Workers VPC 网关（https://ci-ai.cooool.top/v1）调用 VPS Magpie group/low。
+# 通过 GitHub Actions OIDC（id-token: write）免密钥鉴权，无需 Tailscale，也无需仓库/环境 Secret。
+# 审核与合并闸门始终只检出默认分支的可信脚本，绝不检出或执行 PR 分支代码。
+# 使用 pull_request 事件（仅限仓库主人 eachann1024 发起并触发的同仓库 PR），避开公开仓 pull_request_target 默认拦截，fork PR 不进入本任务。
 # workflow_dispatch 仅验收审核结果，不触发合并、评论或标签。
-# Tailscale 身份缺失、Mac Magpie 不可达、审核异常或输出不合法时失败。不回退 ChatGPT。
 # 审核 JSON 只走 artifact，不走 job output。
 
 name: AI review & auto-merge
@@ -17,7 +14,7 @@ on:
         description: '同仓库 PR 编号（只读验收，可选已关闭 PR）'
         required: true
         type: string
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, labeled]
 
 permissions: {}
@@ -32,27 +29,17 @@ env:
   ALLOWED_AUTHORS: eachann1024            # 逗号分隔；只合并这些作者的 PR
   ALLOW_CAUTION: "true"                   # merge_with_caution 不是致命问题，默认放行（用户口径：没有致命问题就合并）
   CHECKS_TIMEOUT_MIN: "20"                # 等其他 CI 的上限，超时不合并
-  # 路径规则：以 / 结尾=任意层级目录；以 * 开头=后缀；其他=文件名前缀。
-  # 受保护路径：fork 或其他作者命中后转人工（needs-human），并且仍要 bot-automerge 才进入合并。
-  # 仓库主人（ALLOWED_AUTHORS，当前 eachann1024）的同仓库 PR，审核结论为 safe_to_merge 时，
-  # 即使命中这些路径也 squash 自动合并，不要求 bot-automerge。密钥材料不在此豁免内，见 SECRET_PATHS。
   PROTECTED_PATHS: ".github/,.pr_agent.toml,.gemini/,.coderabbit.yaml,.greptile/,deploy/,vercel.json,netlify.toml,fly.toml,wrangler.toml,render.yaml,Dockerfile,docker-compose,compose.yaml,compose.yml,Procfile"
-  # 密钥材料按路径段判断。任何作者（含仓库主人的 safe_to_merge）命中后都不自动合并，并打 needs-human。
-  # secrets、credentials 必须是完整路径段（如 .github/secrets/production.json）。
-  # .env*、id_rsa* 是段前缀；*.pem、*.key、*.p12 是段后缀。
-  # 重命名同时看 filename 和 previous_filename（改入或改出都算）；删除的文件同样算。
   SECRET_PATHS: ".env*,secrets,credentials,*.pem,*.key,*.p12,id_rsa*"
 
 jobs:
   review:
     name: ai-review
-    environment: release-notes
-    # 只审同仓库、作者是仓库主人的非草稿 PR（作者名与 env.ALLOWED_AUTHORS 保持一致）。
-    # fork 不进入本 job：不检出 PR 代码，也不加入 tailnet。labeled 只在自动合并标签时触发。
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'eachann1024' &&
+      github.actor == 'eachann1024' &&
       github.event.pull_request.draft == false &&
       (github.event.action != 'labeled' || github.event.label.name == 'bot-automerge')
     runs-on: ubuntu-24.04
@@ -63,75 +50,20 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Checkout review script from default branch
+      - name: Checkout trusted review script from default branch
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      # 审核前短时加入 tailnet。身份只在 Environment release-notes。
-      # 只检查 Mac Magpie（地址存放在 Environment release-notes Secrets）。不要求已下线的 VPS。
-      # 加入失败或端口不可达就让审核失败，不回退 ChatGPT 登录。
-      - name: Detect tailnet identity
-        id: tailnet
-        env:
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
-        run: |
-          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=release-notes::未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，未加入 tailnet。"
-          fi
-      - name: Join tailnet
-        id: tailscale
-        if: steps.tailnet.outputs.ready == 'yes'
-        continue-on-error: true
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          audience: ${{ secrets.TS_AUDIENCE }}
-          tags: tag:ci-release-notes
-          version: "1.104.4"
-          ping: ${{ secrets.MAC_MAGPIE_HOST }}
-          timeout: 1m
-          retry: "2"
-          args: --shields-up
-      - name: Check Mac Magpie TCP
-        id: mac_magpie
-        env:
-          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-        run: |
-          hp=$(python3 -c 'import os; from urllib.parse import urlparse; u=urlparse((os.environ.get("MAGPIE_BASE_URL") or "").strip()); print(u.hostname or "", u.port or "")' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac Magpie 不可达。"
-          fi
-      - name: Require Mac Magpie
-        if: steps.mac_magpie.outputs.reachable != 'yes'
-        run: |
-          if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
-            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
-            exit 1
-          fi
-          echo "已尝试加入 tailnet，但 Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
-          exit 1
-      - name: Codex review (Mac Magpie)
+      - name: Codex review (VPS Magpie group/low via OIDC)
         id: pragent
         env:
-          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           bash .github/codex-review/run.sh > "$RUNNER_TEMP/gate-review.json"
-      # 审核结果只上传产物。放进 job output 会触发
-      # "Skip output 'review' since it may contain secret"，闸门拿到的 REVIEW_JSON 会是空的。
       - name: Upload review result
         uses: actions/upload-artifact@v4
         with:
@@ -139,12 +71,9 @@ jobs:
           path: ${{ runner.temp }}/gate-review.json
           if-no-files-found: error
 
-
   validate:
     name: ai-review-validation
-    environment: release-notes
-    # 手动验收仅生成审核结果；不调用合并闸门、不写评论或标签。
-    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'workflow_dispatch' && github.actor == 'eachann1024'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -178,59 +107,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'sha={sha}\n')
           PY
-      # 与 review job 相同：只连 Mac Magpie，不可达就失败，不回退 ChatGPT 登录。
-      - name: Detect tailnet identity
-        id: tailnet
+      - name: Validate Codex review (VPS Magpie group/low via OIDC)
         env:
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
-        run: |
-          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_AUDIENCE" ]; then
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=release-notes::未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，未加入 tailnet。"
-          fi
-      - name: Join tailnet
-        id: tailscale
-        if: steps.tailnet.outputs.ready == 'yes'
-        continue-on-error: true
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          audience: ${{ secrets.TS_AUDIENCE }}
-          tags: tag:ci-release-notes
-          version: "1.104.4"
-          ping: ${{ secrets.MAC_MAGPIE_HOST }}
-          timeout: 1m
-          retry: "2"
-          args: --shields-up
-      - name: Check Mac Magpie TCP
-        id: mac_magpie
-        env:
-          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-        run: |
-          hp=$(python3 -c 'import os; from urllib.parse import urlparse; u=urlparse((os.environ.get("MAGPIE_BASE_URL") or "").strip()); print(u.hostname or "", u.port or "")' 2>/dev/null || true)
-          read -r host port <<< "$hp"
-          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-            echo "reachable=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "Mac Magpie 不可达。"
-          fi
-      - name: Require Mac Magpie
-        if: steps.mac_magpie.outputs.reachable != 'yes'
-        run: |
-          if [ "${{ steps.tailnet.outputs.ready }}" != "yes" ]; then
-            echo "未配置 Environment release-notes 的 TS_OAUTH_CLIENT_ID 或 TS_AUDIENCE，无法加入 tailnet。Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
-            exit 1
-          fi
-          echo "已尝试加入 tailnet，但 Mac Magpie 不可达，AI 审核失败。不会回退到 ChatGPT 登录。" >&2
-          exit 1
-      - name: Validate Codex review (Mac Magpie)
-        env:
-          MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
-          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ inputs.pr_number }}
@@ -255,18 +133,19 @@ jobs:
   gate:
     name: ai-merge-gate
     needs: review
-    # review 失败/超时也要进来打标签（被新提交取消的旧运行不进来），只处理同仓库 PR
     if: >-
       !cancelled() &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'eachann1024' &&
+      github.actor == 'eachann1024' &&
       github.event.pull_request.draft == false &&
       (github.event.action != 'labeled' || github.event.label.name == 'bot-automerge')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write        # 合并 + 删除分支
-      pull-requests: write   # 打标签、评论
+      contents: write
+      pull-requests: write
       issues: write
       checks: read
       statuses: read
@@ -277,7 +156,6 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      # 下载失败留给 merge.py：审核成功但产物缺失时，闸门用明确原因失败，而不是空的 REVIEW_JSON。
       - name: Download review result
         if: needs.review.result == 'success'
         continue-on-error: true
