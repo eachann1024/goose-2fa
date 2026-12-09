@@ -1,6 +1,7 @@
 # AI 审核使用 Codex CLI，经 Cloudflare Workers VPC 网关（https://ci-ai.cooool.top/v1）调用 VPS Magpie group/low。
 # 通过 GitHub Actions OIDC（id-token: write）免密钥鉴权，无需 Tailscale，也无需仓库/环境 Secret。
-# 使用 pull_request 事件（仅限仓库主人 eachann1024 的同仓库 PR），避开公开仓 pull_request_target 默认拦截，fork PR 不进入本任务。
+# 审核与合并闸门始终只检出默认分支的可信脚本，绝不检出或执行 PR 分支代码。
+# 使用 pull_request 事件（仅限仓库主人 eachann1024 发起并触发的同仓库 PR），避开公开仓 pull_request_target 默认拦截，fork PR 不进入本任务。
 # workflow_dispatch 仅验收审核结果，不触发合并、评论或标签。
 # 审核 JSON 只走 artifact，不走 job output。
 
@@ -38,6 +39,7 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'eachann1024' &&
+      github.actor == 'eachann1024' &&
       github.event.pull_request.draft == false &&
       (github.event.action != 'labeled' || github.event.label.name == 'bot-automerge')
     runs-on: ubuntu-24.04
@@ -48,10 +50,10 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Checkout review script
+      - name: Checkout trusted review script from default branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Codex review (VPS Magpie group/low via OIDC)
         id: pragent
@@ -71,7 +73,7 @@ jobs:
 
   validate:
     name: ai-review-validation
-    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'workflow_dispatch' && github.actor == 'eachann1024'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -136,6 +138,7 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'eachann1024' &&
+      github.actor == 'eachann1024' &&
       github.event.pull_request.draft == false &&
       (github.event.action != 'labeled' || github.event.label.name == 'bot-automerge')
     runs-on: ubuntu-24.04
@@ -148,10 +151,10 @@ jobs:
       statuses: read
       actions: read
     steps:
-      - name: Checkout gate script
+      - name: Checkout gate script from default branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Download review result
         if: needs.review.result == 'success'
