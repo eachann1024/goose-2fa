@@ -8,6 +8,7 @@ export type SyncStatus = "idle" | "reading" | "writing" | "success" | "error" | 
 
 export type SourceRead =
   | { status: "ok"; snapshot: SyncSnapshot; content: string; mtimeMs: number; size: number }
+  | { status: "unchanged"; mtimeMs: number; size: number }
   | { status: "missing" | "empty" | "invalid" | "unresolved" | "error" };
 
 export type ViewMode = "grid" | "compact" | "list";
@@ -116,6 +117,7 @@ export interface StoreRuntime {
   pendingLocalWrites: number;
   syncWriteInFlight: boolean;
   syncWatchTimer: ReturnType<typeof setInterval> | null;
+  syncDebounceTimer: ReturnType<typeof setTimeout> | null;
   visibilityWatched: boolean;
   skipLocalCache: boolean;
   defaultBootstrapPending: boolean;
@@ -130,7 +132,7 @@ export interface StoreServices {
   loadFromStorage(): Promise<AccountData[]>;
   loadTrashFromStorage(): AccountData[];
   syncFingerprint(path: string, accounts: AccountData[], groups: VaultGroup[], trash: AccountData[], preferences?: SyncPreferences): string;
-  readSyncSource(path: string): Promise<SourceRead>;
+  readSyncSource(path: string, unchangedContent?: string): Promise<SourceRead>;
   isMissingFile(status: SourceRead["status"]): boolean;
   resolveSyncPath(input: string): string;
   syncLockMessage(info: SyncLockInfo): string;
@@ -141,7 +143,8 @@ export interface StoreServices {
   startSyncWatch(): void;
   stopSyncWatch(): void;
   watchVisibility(): void;
-  scheduleSync(): void;
+  scheduleSync(debounceMs?: number): void;
+  flushPendingSync(): void;
 }
 
 export type StoreGet = () => AccountsState;

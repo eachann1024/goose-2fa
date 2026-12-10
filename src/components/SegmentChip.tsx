@@ -1,14 +1,9 @@
-import { useDroppable } from "@dnd-kit/core";
-import { UNGROUPED_KEY } from "@/lib/groups";
-
 export function SegmentChip({
   label,
   count,
   active,
   onClick,
   muted,
-  dropEnabled = false,
-  dropGroupId,
   hot = false,
   lifted = false,
 }: {
@@ -17,22 +12,13 @@ export function SegmentChip({
   active: boolean;
   onClick: () => void;
   muted?: boolean;
-  dropEnabled?: boolean;
-  dropGroupId?: string | null;
   hot?: boolean;
   lifted?: boolean;
 }) {
-  const isDropTarget = dropGroupId !== undefined;
-  const { isOver, setNodeRef } = useDroppable({
-    id: isDropTarget ? `group-drop:${dropGroupId ?? UNGROUPED_KEY}` : `group-drop-disabled:${label}`,
-    disabled: !isDropTarget || !dropEnabled,
-    data: { type: "group", groupId: dropGroupId ?? null },
-  });
-  const showHot = !lifted && (hot || isOver);
+  const showHot = !lifted && hot;
 
   return (
     <button
-      ref={setNodeRef}
       type="button"
       role="tab"
       tabIndex={active ? 0 : -1}

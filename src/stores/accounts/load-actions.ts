@@ -14,6 +14,7 @@ export function createLoadActions(set: StoreSet, get: StoreGet, runtime: StoreRu
       try {
         // 打开前先完成已排队的保存，再重新读文件，避免旧快照覆盖刚刚保存的内容。
         await runtime.persistQueue;
+        services.flushPendingSync();
         await runtime.syncQueue;
         const syncPath = get().syncPath;
         const fileMode = get().syncEnabled && Boolean(syncPath) && Boolean(runtime.platform.readSyncFile);

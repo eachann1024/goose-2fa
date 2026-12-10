@@ -2,7 +2,7 @@ import { GROUP_KEY, snapshotPreferences, applyFilePreferences } from "./preferen
 import type { AccountData, VaultGroup } from "@/lib/types";
 import type { SyncFileRead } from "@/platform/types";
 import { parseSyncSnapshot, type SyncPreferences } from "@/lib/data-transfer";
-import { normalizeSyncPath, type SyncLockInfo } from "../../../shared/sync-protocol";
+import { isSameSyncContent, normalizeSyncPath, type SyncLockInfo } from "../../../shared/sync-protocol";
 import { keepHotpFloor, pruneExpiredTrash } from "../../../shared/vault-ops";
 import { normalizeStoredAccounts } from "@/lib/account-validation";
 import { resolveSelectedGroup } from "@/lib/groups";
@@ -19,7 +19,7 @@ export function createSyncSource(runtime: StoreRuntime, services: StoreServices,
     ]);
   }
 
-  async function readSyncSource(path: string): Promise<SourceRead> {
+  async function readSyncSource(path: string, unchangedContent?: string): Promise<SourceRead> {
     if (!runtime.platform.readSyncFile) return { status: "error" };
     let raw: SyncFileRead;
     try {
@@ -33,6 +33,9 @@ export function createSyncSource(runtime: StoreRuntime, services: StoreServices,
       return { status: "error" };
     }
     if (!raw.content.trim()) return { status: "empty" };
+    if (unchangedContent !== undefined && isSameSyncContent(raw.content, unchangedContent)) {
+      return { status: "unchanged", mtimeMs: raw.mtimeMs, size: raw.size };
+    }
     const snapshot = parseSyncSnapshot(raw.content);
     if (!snapshot) return { status: "invalid" };
     return { status: "ok", snapshot, content: raw.content, mtimeMs: raw.mtimeMs, size: raw.size };

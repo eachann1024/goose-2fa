@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { AccountData, VaultGroup } from "@/lib/types";
 import { detailFaceClass, type ViewState } from "@/lib/view-transition";
 import { AccountDetail } from "./AccountDetail";
@@ -15,7 +16,7 @@ interface DetailLayerProps {
 }
 
 /** 详情面：盖在主列表上方，关闭动画结束后再交还焦点。 */
-export function DetailLayer({
+export const DetailLayer = memo(function DetailLayer({
   account,
   viewState,
   groups,
@@ -48,4 +49,4 @@ export function DetailLayer({
       />
     </div>
   );
-}
+});

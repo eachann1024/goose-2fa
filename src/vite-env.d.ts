@@ -30,6 +30,7 @@ interface Goose2FA {
   /** 用户显式清理残留锁文件（锁从不按时间自动清理） */
   clearSyncLock?: (lockPath: string) => boolean;
   readSyncFile?: (path: string) => import("./platform/types").SyncFileRead;
+  readSyncFileAsync?: (path: string) => Promise<import("./platform/types").SyncFileRead>;
   writeSyncFile?: (
     path: string,
     content: string,
@@ -37,6 +38,13 @@ interface Goose2FA {
     expectedContent: string | null,
     createOnly?: boolean,
   ) => import("./platform/types").SyncFileWrite;
+  writeSyncFileAsync?: (
+    path: string,
+    content: string,
+    lockPath: string,
+    expectedContent: string | null,
+    createOnly?: boolean,
+  ) => Promise<import("./platform/types").SyncFileWrite>;
   /** 接管 uTools 主搜索框作为子输入框 */
   setSubInput?: (
     handler: (text: string) => void,

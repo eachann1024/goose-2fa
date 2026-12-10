@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type CSSProperties } from "react";
+import { memo, useState, useRef, useEffect, type CSSProperties } from "react";
 import { Search, Plus, X, MoreHorizontal, ArrowDownUp, Trash2, ListChecks, ShieldCheck } from "lucide-react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupButton } from "@/components/ui/input-group";
@@ -38,7 +38,7 @@ interface HeaderProps {
   trashCount: number;
 }
 
-export function Header({
+export const Header = memo(function Header({
   hasAccounts,
   onSearchChange,
   viewMode,
@@ -234,4 +234,4 @@ export function Header({
       </DropdownMenu>
     </header>
   );
-}
+});

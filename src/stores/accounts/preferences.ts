@@ -71,30 +71,33 @@ export function applyFilePreferences(preferences: SyncPreferences): SyncPreferen
   return next;
 }
 
+const PREFERENCE_SYNC_DEBOUNCE_MS = 150;
+
 export function createPreferenceActions(set: StoreSet, get: StoreGet, services: StoreServices): Pick<AccountsState, "setViewMode" | "setSelectedGroup" | "setAccentColor" | "setSearchQuery" | "setShowAddForm" | "setShowDataTransfer" | "setShowTrash" | "setNotice" | "toggleDark" | "toggleThemeLock" | "setThemeMode" | "syncSystemDark" | "setEditMode"> {
   return {
     setViewMode: (mode) => {
-      if (!canEditVault(get())) return;
+      if (!canEditVault(get()) || get().viewMode === mode) return;
       localStorage.setItem(VIEW_MODE_KEY, mode);
       set({ viewMode: mode });
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     setSelectedGroup: (groupId) => {
-      if (!canEditVault(get())) return;
+      if (!canEditVault(get()) || get().selectedGroup === groupId) return;
       if (groupId) localStorage.setItem(GROUP_KEY, groupId);
       else localStorage.removeItem(GROUP_KEY);
       set({ selectedGroup: groupId });
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     setAccentColor: (accentColor) => {
       if (!canEditVault(get())) return;
       const normalized = normalizeAccentColor(accentColor);
+      if (get().accentColor === normalized) return;
       localStorage.setItem(ACCENT_COLOR_KEY, normalized);
       applyAccentColor(normalized);
       set({ accentColor: normalized });
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     setSearchQuery: (searchQuery) => {
@@ -115,7 +118,7 @@ export function createPreferenceActions(set: StoreSet, get: StoreGet, services: 
       localStorage.setItem("goose-2fa-dark", String(next));
       document.documentElement.classList.toggle("dark", next);
       set({ isDark: next, isThemeLocked: true });
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     toggleThemeLock: () => {
@@ -129,29 +132,34 @@ export function createPreferenceActions(set: StoreSet, get: StoreGet, services: 
         localStorage.setItem("goose-2fa-dark", String(get().isDark));
         set({ isThemeLocked: true });
       }
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     setThemeMode: (mode) => {
       if (!canEditVault(get())) return;
       if (mode === "system") {
-        localStorage.removeItem("goose-2fa-dark");
         const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const unchanged = !get().isThemeLocked && get().isDark === systemDark;
+        localStorage.removeItem("goose-2fa-dark");
         document.documentElement.classList.toggle("dark", systemDark);
+        if (unchanged) return;
         set({ isThemeLocked: false, isDark: systemDark });
       } else {
         const isDark = mode === "dark";
+        const unchanged = get().isThemeLocked && get().isDark === isDark;
         localStorage.setItem("goose-2fa-dark", String(isDark));
         document.documentElement.classList.toggle("dark", isDark);
+        if (unchanged) return;
         set({ isThemeLocked: true, isDark });
       }
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     syncSystemDark: (isDark) => {
+      if (get().isDark === isDark) return;
       document.documentElement.classList.toggle("dark", isDark);
       set({ isDark });
-      services.scheduleSync();
+      services.scheduleSync(PREFERENCE_SYNC_DEBOUNCE_MS);
     },
 
     setEditMode: (editMode) => set({ editMode })

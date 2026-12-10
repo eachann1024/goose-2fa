@@ -171,6 +171,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
 
   const AUTHORIZED_SYNC_PATHS_KEY = "goose-2fa-authorized-sync-paths";
   let authorizedSyncPaths = null;
+  let ensuredLocalDataDir = null;
 
   const getLocalDataDir = () => {
     const fs = require("fs");
@@ -188,7 +189,12 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     if (typeof dir !== "string" || !path.isAbsolute(dir)) {
       dir = path.join(require("os").homedir(), ".goose-2fa-local");
     }
-    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch {}
+    if (ensuredLocalDataDir !== dir) {
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        ensuredLocalDataDir = dir;
+      } catch {}
+    }
     return dir;
   };
 
@@ -251,12 +257,12 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     writeAuthorizedPathsFile(list);
   };
 
-  const isAuthorizedSyncPath = (filePath) => {
+  const isAuthorizedSyncPath = (filePath, resolvedAlready = false) => {
     const path = require("path");
     if (typeof filePath !== "string" || !path.isAbsolute(filePath)) return false;
-    if (resolveSyncPath(filePath) !== filePath) return false;
-    if (filePath === getLocalDefaultSyncPath() || filePath === getLegacyDefaultSyncPath()) return true;
-    return loadAuthorizedSyncPaths().has(filePath);
+    if (!resolvedAlready && resolveSyncPath(filePath) !== filePath) return false;
+    if (loadAuthorizedSyncPaths().has(filePath)) return true;
+    return filePath === getLocalDefaultSyncPath() || filePath === getLegacyDefaultSyncPath();
   };
 
   const syncFileExists = (filePath) => {
@@ -337,7 +343,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
       }
       // 真实路径守卫：别名路径会给自己一把新锁，宁可拒绝也不能出现两个写入端。
       if (resolveSyncPath(filePath) !== filePath) return { ok: false, reason: "unresolved" };
-      if (!isAuthorizedSyncPath(filePath)) return { ok: false, reason: "unreadable" };
+      if (!isAuthorizedSyncPath(filePath, true)) return { ok: false, reason: "unreadable" };
       let stats;
       try {
         stats = fs.statSync(filePath);
@@ -454,7 +460,7 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
       }
       // 真实路径守卫：别名路径会给自己一把新锁，宁可拒绝也不能出现两个写入端。
       if (resolveSyncPath(filePath) !== filePath) return { ok: false, reason: "unresolved" };
-      if (!isAuthorizedSyncPath(filePath)) return { ok: false, reason: "invalid" };
+      if (!isAuthorizedSyncPath(filePath, true)) return { ok: false, reason: "invalid" };
       if (typeof lockPath === "string" && lockPath) {
         if (!path.isAbsolute(lockPath) || lockPath !== `${filePath}.lock`) {
           return { ok: false, reason: "invalid" };
@@ -497,6 +503,137 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
       return { ok: false, reason: "io" };
     } finally {
       if (holdingLock) releaseSyncLock(lockPath);
+    }
+  };
+
+  /** 异步读写数据源文件：把 stat / readFile / writeFile / fsync / 等锁都移出渲染主线程。 */
+  const resolveSyncPathAsync = async (input) => {
+    try {
+      const fsp = require("fs").promises;
+      const path = require("path");
+      if (typeof input !== "string" || !path.isAbsolute(input)) return input;
+      try {
+        if ((await fsp.stat(input)).isFile()) return await fsp.realpath(input);
+      } catch {}
+      try {
+        return path.join(await fsp.realpath(path.dirname(input)), path.basename(input));
+      } catch {
+        return input;
+      }
+    } catch {
+      return input;
+    }
+  };
+
+  const readSyncFileAsync = async (filePath) => {
+    try {
+      const fsp = require("fs").promises;
+      const path = require("path");
+      if (typeof filePath !== "string" || !path.isAbsolute(filePath)) {
+        return { ok: false, reason: "unreadable" };
+      }
+      if ((await resolveSyncPathAsync(filePath)) !== filePath) return { ok: false, reason: "unresolved" };
+      if (!isAuthorizedSyncPath(filePath, true)) return { ok: false, reason: "unreadable" };
+      let stats;
+      try {
+        stats = await fsp.stat(filePath);
+      } catch (err) {
+        return { ok: false, reason: err && err.code === "ENOENT" ? "missing" : "unreadable" };
+      }
+      if (!stats.isFile()) return { ok: false, reason: "unreadable" };
+      if (stats.size > MAX_SYNC_BYTES) return { ok: false, reason: "too-large" };
+      return {
+        ok: true,
+        content: await fsp.readFile(filePath, "utf8"),
+        mtimeMs: stats.mtimeMs,
+        size: stats.size,
+      };
+    } catch (err) {
+      console.error("[goose-2fa] read sync file failed:", err);
+      return { ok: false, reason: "unreadable" };
+    }
+  };
+
+  const acquireSyncLockAsync = async (lockPath) => {
+    const fsp = require("fs").promises;
+    const deadline = Date.now() + SYNC_LOCK_WAIT_MS;
+    for (;;) {
+      try {
+        await fsp.writeFile(lockPath, `${process.pid}\n${Date.now()}\n`, { flag: "wx", mode: 0o600 });
+        return true;
+      } catch (err) {
+        if (!err || err.code !== "EEXIST") {
+          console.error("[goose-2fa] acquire sync lock failed:", err);
+          return false;
+        }
+      }
+      if (Date.now() >= deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  const writeSyncFileAsync = async (filePath, content, lockPath, expectedContent, createOnly = false) => {
+    let tempPath = null;
+    let holdingLock = false;
+    const fsp = require("fs").promises;
+    const path = require("path");
+    try {
+      if (typeof filePath !== "string" || !path.isAbsolute(filePath) || typeof content !== "string") {
+        return { ok: false, reason: "invalid" };
+      }
+      if ((await resolveSyncPathAsync(filePath)) !== filePath) return { ok: false, reason: "unresolved" };
+      if (!isAuthorizedSyncPath(filePath, true)) return { ok: false, reason: "invalid" };
+      if (typeof lockPath === "string" && lockPath) {
+        if (!path.isAbsolute(lockPath) || lockPath !== `${filePath}.lock`) {
+          return { ok: false, reason: "invalid" };
+        }
+        if (!(await acquireSyncLockAsync(lockPath))) {
+          let lockContent = null;
+          try { lockContent = await fsp.readFile(lockPath, "utf8"); } catch {}
+          return { ok: false, reason: "locked", lockContent };
+        }
+        holdingLock = true;
+      }
+      if (createOnly) {
+        try {
+          await fsp.access(filePath);
+          return { ok: false, reason: "conflict" };
+        } catch {}
+      }
+      if (typeof expectedContent === "string") {
+        let current = null;
+        try {
+          current = await fsp.readFile(filePath, "utf8");
+        } catch {
+          current = null;
+        }
+        if (current === null || current !== expectedContent) {
+          return { ok: false, reason: "conflict" };
+        }
+      }
+      const directory = path.dirname(filePath);
+      tempPath = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${require("crypto").randomUUID()}.tmp`);
+      const handle = await fsp.open(tempPath, "wx", 0o600);
+      try {
+        await handle.writeFile(content, { encoding: "utf-8" });
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await fsp.rename(tempPath, filePath);
+      tempPath = null;
+      const written = await fsp.stat(filePath);
+      return { ok: true, mtimeMs: written.mtimeMs, size: written.size };
+    } catch (err) {
+      if (tempPath) {
+        try { await fsp.unlink(tempPath); } catch {}
+      }
+      console.error("[goose-2fa] write sync file failed:", err);
+      return { ok: false, reason: "io" };
+    } finally {
+      if (holdingLock) {
+        try { await fsp.unlink(lockPath); } catch {}
+      }
     }
   };
 
@@ -545,7 +682,9 @@ if (typeof window !== "undefined" && typeof utools !== "undefined") {
     resolveSyncPath,
     clearSyncLock,
     readSyncFile,
+    readSyncFileAsync,
     writeSyncFile,
+    writeSyncFileAsync,
     hideWindow: () => {
       safeCall(utools?.hideMainWindow);
     },

@@ -89,8 +89,11 @@ export function createUToolsAdapter(): PlatformAdapter {
       }
     },
 
-    readSyncFile(path: string): SyncFileRead {
+    readSyncFile(path: string): SyncFileRead | Promise<SyncFileRead> {
       try {
+        if (typeof api.readSyncFileAsync === "function") {
+          return api.readSyncFileAsync(path).catch(() => ({ ok: false, reason: "unreadable" as const }));
+        }
         return api.readSyncFile?.(path) ?? { ok: false, reason: "unreadable" };
       } catch {
         return { ok: false, reason: "unreadable" };
@@ -103,8 +106,11 @@ export function createUToolsAdapter(): PlatformAdapter {
       lockPath: string,
       expectedContent: string | null,
       createOnly?: boolean,
-    ): SyncFileWrite {
+    ): SyncFileWrite | Promise<SyncFileWrite> {
       try {
+        if (typeof api.writeSyncFileAsync === "function") {
+          return api.writeSyncFileAsync(path, content, lockPath, expectedContent, createOnly).catch(() => ({ ok: false, reason: "io" as const }));
+        }
         return api.writeSyncFile?.(path, content, lockPath, expectedContent, createOnly) ?? { ok: false, reason: "io" };
       } catch {
         return { ok: false, reason: "io" };

@@ -33,6 +33,7 @@ let syncWriteVersion = 0;
 let pendingLocalWrites = 0;
 let syncWriteInFlight = false;
 let syncWatchTimer: ReturnType<typeof setInterval> | null = null;
+let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let visibilityWatched = false;
 /** 文件模式直接读写 JSON；只在首次迁移或显式本地模式读取旧缓存。 */
 let skipLocalCache = false;
@@ -67,6 +68,8 @@ const runtime: StoreRuntime = {
   set syncWriteInFlight(value) { syncWriteInFlight = value; },
   get syncWatchTimer() { return syncWatchTimer; },
   set syncWatchTimer(value) { syncWatchTimer = value; },
+  get syncDebounceTimer() { return syncDebounceTimer; },
+  set syncDebounceTimer(value) { syncDebounceTimer = value; },
   get visibilityWatched() { return visibilityWatched; },
   set visibilityWatched(value) { visibilityWatched = value; },
   get defaultBootstrapPending() { return defaultBootstrapPending; },
@@ -89,7 +92,7 @@ const services: StoreServices = {
   loadFromStorage: () => createStorageInstance.loadFromStorage(),
   loadTrashFromStorage: () => createStorageInstance.loadTrashFromStorage(),
   syncFingerprint: (path, accounts, groups, trash, preferences) => createSyncSourceInstance.syncFingerprint(path, accounts, groups, trash, preferences),
-  readSyncSource: (path) => createSyncSourceInstance.readSyncSource(path),
+  readSyncSource: (path, unchangedContent) => createSyncSourceInstance.readSyncSource(path, unchangedContent),
   isMissingFile: (status) => createSyncSourceInstance.isMissingFile(status),
   resolveSyncPath: (input) => createSyncSourceInstance.resolveSyncPath(input),
   syncLockMessage: (info) => createSyncSourceInstance.syncLockMessage(info),
@@ -100,7 +103,8 @@ const services: StoreServices = {
   startSyncWatch: () => createSyncWatcherInstance.startSyncWatch(),
   stopSyncWatch: () => createSyncWatcherInstance.stopSyncWatch(),
   watchVisibility: () => createSyncWatcherInstance.watchVisibility(),
-  scheduleSync: () => createSyncWatcherInstance.scheduleSync(),
+  scheduleSync: (debounceMs) => createSyncWatcherInstance.scheduleSync(debounceMs),
+  flushPendingSync: () => createSyncWatcherInstance.flushPendingSync(),
 };
 
 const createStorageInstance = createStorage(runtime, services);

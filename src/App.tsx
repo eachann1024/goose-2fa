@@ -85,15 +85,20 @@ export default function App() {
   const handleAdd = useCallback(() => { setAddFormAction(undefined); setShowAddForm(true); }, [setShowAddForm]);
   const handleClipboardImport = useCallback(() => { setAddFormAction("clipboard"); setShowAddForm(true); }, [setShowAddForm]);
   const handleScreenCapture = useCallback(() => { setAddFormAction("capture"); setShowAddForm(true); }, [setShowAddForm]);
+  const handleBatchManage = useCallback(() => { setSearchQuery(""); setEditMode(true); }, [setSearchQuery, setEditMode]);
+  const handleManageData = useCallback(() => setShowDataTransfer(true), [setShowDataTransfer]);
+  const handleTrash = useCallback(() => setShowTrash(true), [setShowTrash]);
+  const handleFeedback = useCallback(() => setFeedbackOpen(true), []);
+  const handlePrivacy = useCallback(() => setPrivacyOpen(true), []);
 
-  const handleDetailCopy = async (text: string) => {
+  const handleDetailCopy = useCallback(async (text: string) => {
     try {
       await platform.copyText(text);
       return true;
     } catch {
       return false;
     }
-  };
+  }, [platform]);
 
   const handleOpenDetail = useCallback((account: AccountData) => {
     clearTimeout(timerRef.current);
@@ -187,11 +192,11 @@ export default function App() {
             onViewModeChange={setViewMode}
             onAdd={handleAdd}
             batchMode={editMode}
-            onBatchManage={() => { setSearchQuery(""); setEditMode(true); }}
-            onManageData={() => setShowDataTransfer(true)}
-            onTrash={() => setShowTrash(true)}
-            onFeedback={() => setFeedbackOpen(true)}
-            onPrivacy={() => setPrivacyOpen(true)}
+            onBatchManage={handleBatchManage}
+            onManageData={handleManageData}
+            onTrash={handleTrash}
+            onFeedback={handleFeedback}
+            onPrivacy={handlePrivacy}
             themeMode={isThemeLocked ? (isDark ? "dark" : "light") : "system"}
             onThemeModeChange={setThemeMode}
             accentColor={accentColor}
