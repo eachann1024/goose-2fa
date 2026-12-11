@@ -148,8 +148,11 @@ export function FeedbackConversationList({
             key={entry.id}
             data-message-id={entry.id}
             ref={(node) => { if (node) messageNodes.current.set(entry.id, node); else messageNodes.current.delete(entry.id); }}
-            className={`flex ${mine ? "justify-end" : "justify-start"}`}
+            className={`flex ${entry.recalled ? "justify-center" : mine ? "justify-end" : "justify-start"}`}
           >
+            {entry.recalled ? (
+              <p className="text-xs text-fg-faint">开发者撤回了一条消息</p>
+            ) : (
             <div className={`max-w-[85%] space-y-2 rounded-xl px-4 py-3 ${mine ? "rounded-tr-sm bg-accent text-accent-fg" : "rounded-tl-sm border border-border bg-surface text-fg"}`}>
               <time dateTime={entry.at} className={`block text-xs ${mine ? "text-accent-fg" : "text-fg-faint"}`}>
                 {new Date(entry.at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
@@ -157,6 +160,7 @@ export function FeedbackConversationList({
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{entry.message}</p>
               {entry.files.map((file) => <Attachment key={file.index} messageId={entry.id} file={file} />)}
             </div>
+            )}
           </div>
         );
       })}
