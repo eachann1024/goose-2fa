@@ -96,13 +96,20 @@ class SectionKeyAndCacheTests(unittest.TestCase):
         bad_output = "### 2026-11-22 · v0.1.58\n- 新增功能\n"
         good_output = "## 2026-11-22 · v0.1.58\n- 新增功能\n"
         with (
-            mock.patch.dict("os.environ", {"DEEPSEEK_API_KEY": "test-key"}),
+            mock.patch.dict("os.environ", {"CI_AI_KEY": "test-key"}),
             mock.patch.object(feed, "request_translation", side_effect=[bad_output, good_output]) as req,
             mock.patch.object(feed.time, "sleep"),
         ):
             result = feed.translate(source, mock=False, cached_feed=None)
         self.assertEqual(result, good_output)
         self.assertEqual(req.call_count, 2)
+
+    def test_skips_api_call_for_already_chinese_sections(self):
+        source = "## 2026-12-11 · v0.1.66\n\n• 切换分组更顺滑，不再先闪横线。\n\n## 2026-05-26（晚）\n\n• 输入 `2fa github` 直接搜索并粘贴。\n"
+        with mock.patch.object(feed, "request_translation", side_effect=AssertionError("should not call AI for Chinese")):
+            result = feed.translate(source, mock=False, cached_feed=None)
+        self.assertEqual(result, source)
+        self.assertEqual(feed.section_key("## 2026-05-26（晚）\n- 测试\n", 1), "d:2026-05-26:（晚）")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -22,15 +23,20 @@ VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
 VERSIONED = re.compile(
     rf'^## (?P<date>\d{{4}}-\d{{2}}-\d{{2}}) \u00b7 v(?P<version>{VERSION})\s*$', re.M)
 DATED = re.compile(r'^## (?P<date>\d{4}-\d{2}-\d{2})(?:\s|$)', re.M)
+DATED_SUFFIX = re.compile(r'^## (?P<date>\d{4}-\d{2}-\d{2})(?P<suffix>\S.*)$')
 ATX_HEADING = re.compile(r'^[ ]{0,3}(#{1,6})(?:[ \t]+(.*)|$)')
 ITEM = re.compile(r'^[ \t]*(?:[-*•]|\d+\.)[ \t]+\S')
 HAN = re.compile(r'[\u4e00-\u9fff]')
+EN_CLAUSE = re.compile(r"[A-Za-z]{2,}(?:['’][A-Za-z]+)?(?:\s+[A-Za-z]+(?:['’][A-Za-z]+)?){3,}")
 
 
 class RetryableError(RuntimeError):
     """Transient error eligible for jittered retry (429, 5xx, or timeout)."""
 VERSION_FILES = ('package.json', 'plugin.json', 'utools/plugin.json')
-API = 'https://api.deepseek.com/chat/completions'
+# 统一 CI AI 网关：Cloudflare Workers VPC → VPS Magpie group/low，GitHub Actions 用 OIDC 免密钥鉴权。
+API = 'https://ci-ai.cooool.top/v1/chat/completions'
+CI_AI_AUDIENCE = 'cooool-ci-ai'
+MODEL = 'group/low'
 LIMIT = 512 * 1024
 SYSTEM = (
     'You translate Markdown into Simplified Chinese and return only the translated Markdown. '
@@ -42,7 +48,7 @@ SYSTEM = (
 
 def redact(text):
     value = str(text)
-    for name in ('DEEPSEEK_API_KEY', 'GH_TOKEN', 'GITHUB_TOKEN'):
+    for name in ('CI_AI_KEY', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'):
         secret = os.environ.get(name, '')
         if secret:
             value = value.replace(secret, '[REDACTED]')
@@ -172,10 +178,21 @@ def section_key(section, index):
     dated = DATED.match(raw_first)
     if dated:
         return f'd:{dated["date"]}'
+    dated_suffix = DATED_SUFFIX.match(raw_first)
+    if dated_suffix:
+        return f'd:{dated_suffix["date"]}:{dated_suffix["suffix"].strip()}'
     heading = parse_atx_heading(raw_first)
     if index == 0 and heading and heading[0] == 1 and heading[1].strip():
         return 'preamble'
     return ''
+
+
+def needs_translation(text):
+    """Skip AI calls for sections already written in Simplified Chinese without English prose."""
+    plain = re.sub(r'`[^`]*`|https?://\S+', ' ', text)
+    if not HAN.search(plain):
+        return bool(re.search(r'[A-Za-z]{2,}', plain))
+    return bool(EN_CLAUSE.search(plain))
 
 
 def section_hash(core):
@@ -249,40 +266,76 @@ def is_timeout_error(error):
     return False
 
 
+def has_ci_ai_credential():
+    if os.environ.get('CI_AI_KEY', '').strip():
+        return True
+    return bool(
+        os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL', '').strip()
+        and os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN', '').strip()
+    )
+
+
+def fetch_ci_ai_token():
+    static_key = os.environ.get('CI_AI_KEY', '').strip()
+    if static_key:
+        return static_key
+    base = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL', '').strip()
+    req_token = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN', '').strip()
+    if not base or not req_token:
+        raise RuntimeError('CI AI credential is not set (need OIDC id-token: write or CI_AI_KEY)')
+    parsed = urllib.parse.urlsplit(base)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query.append(('audience', CI_AI_AUDIENCE))
+    url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
+    request = urllib.request.Request(url, headers={'Authorization': f'Bearer {req_token}'})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            data = json.loads(response.read().decode())
+    except Exception as error:
+        raise RuntimeError(f'Failed to fetch GitHub OIDC token: {redact(error)}') from None
+    value = str(data.get('value') or '').strip() if isinstance(data, dict) else ''
+    if not value:
+        raise RuntimeError('GitHub OIDC token response was empty')
+    return value
+
+
 def request_translation(key, markdown):
+    token = key or fetch_ci_ai_token()
     payload = json.dumps({
-        'model': 'deepseek-chat', 'temperature': 0, 'max_tokens': 8192,
+        'model': MODEL, 'temperature': 0.2, 'reasoning_effort': 'low', 'max_tokens': 8192,
         'messages': [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': markdown}],
     }).encode()
     request = urllib.request.Request(API, data=payload, method='POST', headers={
-        'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
+        'Authorization': f'Bearer {token}', 'Content-Type': 'application/json',
         'User-Agent': 'goose-2fa-notice-feed'})
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
+        with urllib.request.urlopen(request, timeout=150) as response:
             raw = response.read().decode()
     except urllib.error.HTTPError as error:
         detail = error.read().decode('utf-8', 'replace')[:300]
-        message = f'DeepSeek API returned HTTP {error.code}: {detail}'
+        message = f'CI AI gateway returned HTTP {error.code}: {detail}'
         if error.code == 429 or 500 <= error.code < 600:
             raise RetryableError(message) from None
         raise RuntimeError(message) from None
     except (TimeoutError, socket.timeout) as error:
-        raise RetryableError(f'DeepSeek API request timed out: {error}') from None
+        raise RetryableError(f'CI AI gateway request timed out: {error}') from None
     except urllib.error.URLError as error:
-        message = f'DeepSeek API request failed: {error.reason}'
+        message = f'CI AI gateway request failed: {error.reason}'
         if is_timeout_error(error):
             raise RetryableError(message) from None
         raise RuntimeError(message) from None
     try:
         choice = json.loads(raw)['choices'][0]
-        content, reason = choice['message']['content'], choice.get('finish_reason')
+        content = choice['message']['content']
+        if isinstance(content, list):
+            content = ''.join(part.get('text', '') if isinstance(part, dict) else str(part) for part in content)
+        reason = choice.get('finish_reason')
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-        raise RuntimeError(f'DeepSeek API returned an unexpected response: {error}') from None
-    if reason != 'stop':
-        shown = reason if isinstance(reason, str) and reason else 'missing'
-        raise RuntimeError(f'DeepSeek translation stopped early: finish_reason={shown}')
+        raise RuntimeError(f'CI AI gateway returned an unexpected response: {error}') from None
+    if reason and reason != 'stop':
+        raise RuntimeError(f'CI AI translation stopped early: finish_reason={reason}')
     if not isinstance(content, str) or not content.strip():
-        raise RuntimeError('DeepSeek API returned empty translation')
+        raise RuntimeError('CI AI gateway returned empty translation')
     return content
 
 
@@ -303,24 +356,23 @@ def translate(markdown, mock, cached_feed=None):
             if cached is not None:
                 reused[index] = cached
     needs_api = not mock and any(
-        index not in reused and peel(section)[1]
+        index not in reused and peel(section)[1] and needs_translation(peel(section)[1])
         for index, section in enumerate(sections)
     )
-    key = '' if not needs_api else os.environ.get('DEEPSEEK_API_KEY', '').strip()
-    if needs_api and not key:
-        raise RuntimeError('DEEPSEEK_API_KEY is not set')
+    if needs_api and not has_ci_ai_credential():
+        raise RuntimeError('CI AI credential is not set (need OIDC id-token: write or CI_AI_KEY)')
     total = len(sections)
 
     def translate_section(index, section):
         if index - 1 in reused:
             return reused[index - 1]
         core = peel(section)[1]
-        if mock or not core:
+        if mock or not core or not needs_translation(core):
             return restore(section, core) if core else section
         last = None
         for attempt in range(4):
             try:
-                return restore(section, request_translation(key, core))
+                return restore(section, request_translation('', core))
             except (RetryableError, ValueError) as error:
                 last = error
                 if attempt == 3:
@@ -334,7 +386,7 @@ def translate(markdown, mock, cached_feed=None):
     if mock or total <= 1:
         pieces = [translate_section(index, section) for index, section in enumerate(sections, 1)]
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, total)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, total)) as pool:
             futures = [pool.submit(translate_section, index, section) for index, section in enumerate(sections, 1)]
             pieces = [future.result() for future in futures]
     return ensure_structure(markdown, ''.join(pieces))
