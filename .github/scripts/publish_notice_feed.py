@@ -195,6 +195,22 @@ def needs_translation(text):
     return bool(EN_CLAUSE.search(plain))
 
 
+def translate_missing_lines(core):
+    """Send only untranslated lines plus their version heading, preserving authored Chinese."""
+    lines = core.splitlines(keepends=True)
+    indices = [i for i, line in enumerate(lines) if needs_translation(line)]
+    if not indices:
+        return core
+    if indices[0] and VERSIONED.fullmatch(lines[0]):
+        indices.insert(0, 0)
+    source = ''.join(lines[i] for i in indices)
+    result = restore(source, request_translation('', source)).splitlines(keepends=True)
+    for i, translated in zip(indices, result):
+        if needs_translation(lines[i]):
+            lines[i] = translated
+    return ensure_structure(core, ''.join(lines))
+
+
 def section_hash(core):
     return hashlib.sha256(core.encode('utf-8')).hexdigest()
 
@@ -351,12 +367,14 @@ def translate(markdown, mock, cached_feed=None):
             key_counts[key_name] = key_counts.get(key_name, 0) + 1
     reused = {}
     for index, (section, key_name) in enumerate(zip(sections, keys)):
-        if key_name and key_counts.get(key_name) == 1:
+        if not any(map(needs_translation, section.splitlines())):
+            reused[index] = section
+        elif key_name and key_counts.get(key_name) == 1:
             cached = reusable_translation(section, key_name, cached_by_key, saved_hashes)
             if cached is not None:
                 reused[index] = cached
     needs_api = not mock and any(
-        index not in reused and peel(section)[1] and needs_translation(peel(section)[1])
+        index not in reused
         for index, section in enumerate(sections)
     )
     if needs_api and not has_ci_ai_credential():
@@ -367,12 +385,12 @@ def translate(markdown, mock, cached_feed=None):
         if index - 1 in reused:
             return reused[index - 1]
         core = peel(section)[1]
-        if mock or not core or not needs_translation(core):
+        if mock or not core:
             return restore(section, core) if core else section
         last = None
         for attempt in range(4):
             try:
-                return restore(section, request_translation('', core))
+                return restore(section, translate_missing_lines(core))
             except (RetryableError, ValueError) as error:
                 last = error
                 if attempt == 3:
