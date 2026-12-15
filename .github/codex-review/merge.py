@@ -271,6 +271,8 @@ def main():
         if info["mergeable"] is not None:
             break
         time.sleep(6)
+    if info["base"]["sha"] != env["BASE_SHA"] or info["state"] != "open" or info["draft"]:
+        raise SystemExit("PR base, state or labels changed before merge")
     if info["head"]["sha"] != sha:
         print("head moved while waiting; skip")
         raise SystemExit(0)
