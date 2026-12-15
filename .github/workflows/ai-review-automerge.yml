@@ -51,7 +51,7 @@ jobs:
     steps:
       - name: Review exact diff through shared OIDC gateway
         id: review
-        uses: eachann1024/eachann1024/.github/actions/review@0a0b84c523ed4b4e55c4487239c68bb152977a06
+        uses: eachann1024/eachann1024/.github/actions/review@03185abdeeb3c85054b8a2ef5f1f2d22a787764d
         with:
           pr: ${{ github.event.pull_request.number || inputs.pr_number }}
       - name: Store validated review
