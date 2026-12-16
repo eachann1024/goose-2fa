@@ -56,7 +56,7 @@ jobs:
           pr: ${{ github.event.pull_request.number || inputs.pr_number }}
       - name: Store validated review
         if: steps.review.outputs.key != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.review.outputs.key }}
           path: ${{ runner.temp }}/review.json
@@ -87,14 +87,14 @@ jobs:
       actions: read
     steps:
       - name: Checkout gate script from default branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Download review result
         if: needs.review.result == 'success'
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.review.outputs.key }}
           path: ${{ runner.temp }}/gate-review
